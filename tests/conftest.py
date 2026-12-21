@@ -7,7 +7,9 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from pydantic import SecretStr
+from redis.asyncio import Redis
 
+from app.core.redis import create_redis
 from app.core.security import PiiCipher
 from app.core.settings import Environment, Settings
 from app.main import create_app
@@ -30,6 +32,14 @@ def settings() -> Settings:
         pii_encryption_key=SecretStr(Fernet.generate_key().decode()),
         pii_hash_key=SecretStr("test-hash-key-that-is-long-enough-1234"),
     )
+
+
+@pytest.fixture
+async def redis(settings: Settings) -> AsyncIterator[Redis]:
+    """Real Redis. Tests use random key names, so they don't affect each other."""
+    client = create_redis(settings)
+    yield client
+    await client.aclose()
 
 
 @pytest.fixture

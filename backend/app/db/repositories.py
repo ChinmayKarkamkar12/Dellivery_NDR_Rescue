@@ -152,6 +152,18 @@ class NdrRepository:
         return {awb: shipment_id for awb, shipment_id in rows}
 
 
+class ShipmentRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def id_for(self, tms_account_id: int, awb: str) -> int | None:
+        return await self._session.scalar(
+            select(Shipment.id).where(
+                Shipment.tms_account_id == tms_account_id, Shipment.awb == awb
+            )
+        )
+
+
 @dataclass(frozen=True)
 class ConversationSummary:
     id: uuid.UUID
