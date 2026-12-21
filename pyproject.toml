@@ -25,11 +25,12 @@ select = ["E", "F", "I", "UP", "B", "BLE", "S", "ASYNC", "DTZ", "RUF", "SIM", "T
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
+"scripts/**" = ["T201"]
 
 [tool.mypy]
 strict = true
 mypy_path = "backend"
-files = ["backend/app", "tests"]
+files = ["backend/app", "scripts", "tests"]
 explicit_package_bases = true
 plugins = ["pydantic.mypy"]
 

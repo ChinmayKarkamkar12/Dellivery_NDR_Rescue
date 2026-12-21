@@ -1,42 +1,79 @@
 # Discovery note
 
-> **Draft.** The client brief, kick-off transcript and pilot data have not been reviewed yet. Everything here is an early assumption. Items marked _TBC_ must not be treated as findings.
+Based on the client brief, the kick-off call, the TMS API notes and the pilot data: 2,000 NDR events and 300 labelled conversations. Reproduce the data figures with `uv run python scripts/profile_pack.py`.
 
 ## Problem
 
-About 18% of COD orders fail on the first delivery attempt, and each return to origin (RTO) costs ₹150–200 (_TBC_ against the brief). Today ops staff call customers by hand.
+About 18% of COD shipments fail on the first attempt. A 40-person desk calls customers from a spreadsheet and reaches about 35%, usually after the courier has already marked the shipment for return. Each return to origin (RTO) costs the brand ₹150–200.
 
 ## Users
 
 | User | Needs |
 | --- | --- |
 | Customer | Fix a failed delivery quickly, in their own language |
-| Ops agent | See every rescue, step in when the bot can't help |
-| Ops head | Know whether the pilot is reducing RTO, and that no wrong writes happen |
-| Brand manager | Control tone and which actions are offered |
+| NDR desk agent | See every conversation, take over, receive the silent ones |
+| Head of operations | Rescue count, cost per rescue, no double bookings |
+| Brand | Lower RTO, and no promises made on its behalf |
 
 ## Success metrics
 
 | Metric | Baseline | Target |
 | --- | --- | --- |
-| RTO rate | _TBC_ | _TBC_ |
-| Re-attempt success | _TBC_ | _TBC_ |
-| Contact and reply rate | _TBC_ | _TBC_ |
-| Median time to resolve | _TBC_ | _TBC_ |
-| Wrong or duplicate TMS writes | _TBC_ | 0 |
+| RTO rate on pilot brands | 31% | below 24% in 4 weeks |
+| Customers reached | about 35% | every NDR messaged within 30 minutes |
+| Re-attempt success | not given | above 70% |
+| Median time to resolve | not given | under 2 hours |
+| Cost per rescued shipment | not given | ₹10 or less |
+| Duplicate re-attempts | has happened | 0 |
 
-## Data profile
+## What the data says
 
-_TBC._ Needs the 2,000 NDR events and 300 conversations: reason mix, language mix, abuse rate, pincode formats, duplicate AWBs.
+| NDR reason | Share | Main outcome in labelled conversations |
+| --- | --- | --- |
+| Customer not reachable | 37.9% | New slot |
+| Address issue | 23.1% | Corrected address |
+| Future delivery requested | 13.5% | New slot |
+| Customer refused | 13.3% | Return |
+| COD not ready | 12.2% | Switch to prepaid |
+
+- **Slots matter most.** The two slot-driven reasons are 51% of NDRs.
+- **Language is often unknown.** 31% of events have no preferred language, and the field has no Hinglish value, though 29% of sample conversations are Hinglish. The bot must adapt from the first reply.
+- **Half are on their second attempt** (51%), so there is little room for another failure.
+- **Bad pincodes are common.** 11 of 55 address corrections (20%) first give a 5-digit pincode.
+- **7% never reply,** and about 7% are abusive.
+- **"Stop" alone is not an opt-out signal.** 4 of the 19 messages containing it are abuse ("stop wasting my time"), labelled as a polite close.
+- **The data is clean:** no duplicate shipments and no malformed phones or pincodes. Volume is about 400 NDRs a day.
+
+The samples are short and repeat a few phrasings, so a high score on them won't prove the agent handles real messages.
+
+## Rules from the client
+
+- Re-attempts: today to 3 days ahead (IST), never Sunday; morning, afternoon or evening.
+- Address fixes need house number, landmark and pincode. Check serviceability before writing.
+- One reminder for silent customers, then hand over to the desk.
+- If a customer insists they didn't order, mark it for return. Don't argue.
+- Abuse: end politely, offer the desk's contact, write nothing.
+- STOP: confirm once, record it in the TMS, never message again.
+- Never promise refunds, discounts or free delivery.
+- No customer phone numbers or addresses sent to third-party AI services.
 
 ## Scope
 
-- **In:** NDR ingestion, multilingual web chat, confirmed write-back, reminders, ops console, evaluation.
+- **In:** NDR ingestion, web chat in four languages, confirmed write-back, one reminder, desk console with takeover, metrics, evaluation.
 - **Out for now:** real WhatsApp, voice calls (stretch goal).
+
+## Risks
+
+| Risk | Response |
+| --- | --- |
+| A retried write books twice | Idempotency key on every write, and read back before retrying |
+| 30 requests a minute; one full NDR sync takes 40 | Webhook for speed, slower polling to catch dropped events, live chats first |
+| Address sent to an AI service in a customer's message | Extract and mask addresses before any LLM call |
 
 ## Open questions for the client
 
-1. Which NDR reason codes exist, and which can a customer resolve?
-2. What is the re-attempt window, and which days are non-working?
-3. Does the TMS support idempotency keys, webhooks, updating a reschedule, and switching payment mode?
-4. What hours may we message customers, and what consent do we have?
+1. After an address fix, should we also book a re-attempt, or does the courier retry automatically?
+2. Can a booked re-attempt be changed? The API has no update or cancel call.
+3. Which hours may we message customers, and what consent do we have?
+4. What contact details should the bot give for the desk?
+5. What hours do the three slots cover, and what is the cut-off for "today"?
