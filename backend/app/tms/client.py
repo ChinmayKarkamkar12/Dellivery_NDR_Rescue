@@ -10,6 +10,7 @@ How a write avoids happening twice:
 """
 
 import asyncio
+import math
 import random
 import re
 import time
@@ -92,8 +93,10 @@ class RetryPolicy:
 
 @dataclass(frozen=True)
 class NdrPage:
+    number: int
+    last: int  # number of the last page, 1 if the list is empty
+    total: int  # NDRs in the whole list
     events: list[NdrEventPayload]
-    next_page: int | None
 
 
 class _Transient(Exception):
@@ -518,9 +521,9 @@ def _parse_events(body: dict[str, Any]) -> list[NdrEventPayload]:
 
 
 def _parse_ndr_page(body: dict[str, Any], page: int) -> NdrPage:
-    if "next_page" not in body:
-        raise TmsProtocolError("No next_page, so the end of the list can't be known")
-    next_page = body["next_page"]
-    if next_page is not None and (not isinstance(next_page, int) or next_page <= page):
-        raise TmsProtocolError("next_page does not move forward")
-    return NdrPage(_parse_events(body), next_page)
+    total, per_page = body.get("total"), body.get("per_page")
+    if not isinstance(total, int) or total < 0:
+        raise TmsProtocolError("No usable total, so the end of the list can't be known")
+    if per_page != PAGE_SIZE:
+        raise TmsProtocolError("The TMS used a different page size than we asked for")
+    return NdrPage(page, max(1, math.ceil(total / PAGE_SIZE)), total, _parse_events(body))

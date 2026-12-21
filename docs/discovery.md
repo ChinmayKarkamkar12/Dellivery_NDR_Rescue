@@ -67,7 +67,7 @@ The samples are short and repeat a few phrasings, so a high score on them won't 
 | Risk | Response |
 | --- | --- |
 | A retried write books twice | Idempotency key on every write, and read back before retrying |
-| 30 requests a minute; one full NDR sync takes 40 | Webhook for speed, slower polling to catch dropped events, live chats first |
+| 30 requests a minute; one full NDR sync takes 40 | New NDRs always join the end of the list, so read only the last page every 30 s. Sweep everything every 30 min. Webhook for speed, live chats first |
 | Address sent to an AI service in a customer's message | Extract and mask addresses before any LLM call |
 
 ## Open questions for the client

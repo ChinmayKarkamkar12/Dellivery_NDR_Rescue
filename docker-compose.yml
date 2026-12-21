@@ -60,6 +60,19 @@ services:
       timeout: 5s
       retries: 20
 
+  worker:
+    build: *backend-build
+    command: ["python", "-m", "app.workers"]
+    environment:
+      <<: *backend-env
+      # From .env. Without a key the worker stays up but doesn't poll.
+      TMS_API_KEY: ${TMS_API_KEY:-}
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
   frontend:
     build: ./frontend
     environment:

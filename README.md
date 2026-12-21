@@ -2,7 +2,7 @@
 
 A chat agent that rescues failed cash-on-delivery orders. It takes non-delivery reports (NDRs) from a transport management system, agrees a next step with the customer in English, Hindi, Hinglish or Tamil, and writes the outcome back.
 
-**Status:** early build. The project skeleton, health checks, database layer and TMS client exist.
+**Status:** early build. The project skeleton, health checks, database layer, TMS client and NDR ingestion exist.
 
 ## Run it
 
@@ -14,6 +14,7 @@ docker compose up --build
 
 - Frontend: http://127.0.0.1:5173
 - API docs: http://127.0.0.1:8000/docs
+- Worker: turns new NDRs into conversations. It needs `TMS_API_KEY` in `.env`; without it, it stays idle
 - Health: `/healthz` (process is up) and `/readyz` (Postgres and Redis are reachable)
 
 ## Develop
@@ -32,16 +33,25 @@ uv run --env-file .env alembic upgrade head
 | Task | Command |
 | --- | --- |
 | Backend with reload | `uv run uvicorn app.main:create_app --factory --app-dir backend --reload` |
+| Worker | `uv run --env-file .env python -m app.workers` with `PYTHONPATH=backend` |
 | Frontend with reload | `pnpm --dir frontend dev` |
 | Backend tests (needs Postgres and Redis) | `uv run pytest` |
 | Unit tests only | `uv run pytest tests/unit` |
 | New migration | `uv run --env-file .env alembic revision --autogenerate -m "what changed"`, then review it |
 | Load pilot data from `data/` | `uv run --env-file .env python scripts/seed.py` |
 | Check the client against the TMS sandbox | `uv run --env-file .env python scripts/verify_tms.py` (creates a key in `.env` if there is none) |
+| Check the running worker against the TMS sandbox | `uv run --env-file .env python scripts/verify_ingestion.py` (15 minutes, creates test NDRs) |
 | Lint, format, types | `uv run ruff check`, `uv run ruff format`, `uv run mypy` |
 | Frontend checks | `pnpm --dir frontend lint`, `typecheck`, `test`, `build` |
 
-Stop the `web` and `frontend` containers before running those two outside Docker, because they use the same ports.
+Stop the `web`, `frontend` or `worker` container before running the same thing outside Docker.
+
+## How NDRs get in
+
+- Every 30 seconds the worker reads the last page of the TMS list, where new NDRs always appear. That is usually one call.
+- Every 30 minutes it sweeps the whole list, last page first, in case something was missed. Progress is saved after each page.
+- A webhook (`POST /api/webhooks/tms/<TMS_WEBHOOK_TOKEN>`) makes it look straight away. The TMS doesn't sign webhooks, so their content is ignored.
+- Each NDR opens exactly one conversation, with a priority from its value, attempt number and reason.
 
 ## Data protection
 

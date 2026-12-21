@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health
+from app.api import health, webhooks
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
@@ -40,4 +40,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.cipher = PiiCipher.from_settings(settings)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(health.router)
+    app.include_router(webhooks.router)
     return app

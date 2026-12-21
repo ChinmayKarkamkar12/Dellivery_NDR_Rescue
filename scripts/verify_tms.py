@@ -11,6 +11,7 @@ import sys
 import time
 import uuid
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,7 @@ from app.tms.dates import allowed_reattempt_dates  # noqa: E402
 from app.tms.errors import TmsUnavailable, TmsWriteUnconfirmed  # noqa: E402
 from app.tms.limiter import RateLimiter  # noqa: E402
 from app.tms.models import NdrEventPayload  # noqa: E402
-from app.tms.sync import SyncCheckpoint, sync_ndrs  # noqa: E402
+from app.tms.sync import NdrFeed  # noqa: E402
 
 
 class LoseFirstResponse(httpx.AsyncBaseTransport):
@@ -110,12 +111,15 @@ async def verify(writes: int) -> bool:
         started = time.monotonic()
         awbs: list[str] = []
 
-        async def collect(events: list[NdrEventPayload]) -> None:
+        async def collect(events: Sequence[NdrEventPayload]) -> None:
             awbs.extend(event.awb for event in events)
 
-        checkpoint = SyncCheckpoint(redis, ref)
-        await checkpoint.save(None)
-        total = await sync_ndrs(client, checkpoint, collect)
+        # Its own name, so this doesn't disturb the worker's sweep.
+        feed = NdrFeed(client, redis, f"{ref}:verify")
+        await feed.restart_sweep()
+        while not await feed.sweep_page(collect, repeat_after_s=1):
+            pass
+        total = len(awbs)
         print(f"Sync: {total} NDRs, {len(set(awbs))} different, {time.monotonic() - started:.0f}s")
         if total != len(set(awbs)):
             failures.append("sync returned repeats")

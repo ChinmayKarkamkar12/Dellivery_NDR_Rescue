@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     pii_hash_key: SecretStr = Field(min_length=32)
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_api_key: SecretStr | None = None
+    # Part of the webhook URL we give the TMS. Webhooks are off without it.
+    tms_webhook_token: SecretStr | None = Field(default=None, min_length=32)
     log_level: LogLevel = LogLevel.INFO
     readiness_timeout_s: float = Field(default=2.0, gt=0, le=10)
 

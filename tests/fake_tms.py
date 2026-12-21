@@ -114,11 +114,19 @@ class FakeTms:
         async def list_ndrs(
             page: int = 1, per_page: int = 50, awb: str | None = None, status: str = "open"
         ) -> dict[str, Any]:
-            found = [n for n in self.ndrs if awb is None or n["awb"] == awb]
+            def listed(ndr: dict[str, Any]) -> bool:
+                if awb is not None:
+                    return bool(ndr["awb"] == awb)
+                is_open: bool = self.shipments[ndr["awb"]]["status"] == "NDR"
+                return is_open == (status == "open")
+
+            found = [ndr for ndr in self.ndrs if listed(ndr)]
             end = page * per_page
             return {
                 "data": found[end - per_page : end],
                 "page": page,
+                "per_page": per_page,
+                "total": len(found),
                 "next_page": page + 1 if end < len(found) else None,
             }
 

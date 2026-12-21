@@ -36,9 +36,7 @@ from app.tms.errors import (
     TmsWriteUnconfirmed,
 )
 from app.tms.limiter import LimiterConfig, Priority, RateLimiter
-from app.tms.models import NdrEventPayload
 from app.tms.recorder import TimelineRecorder
-from app.tms.sync import SyncCheckpoint, sync_ndrs
 from tests.factories import ndr_event
 from tests.fake_tms import FakeTms, Fault, script
 from tests.tms_fixtures import BOOKING, NOW, Harness
@@ -168,33 +166,14 @@ async def test_live_calls_keep_reserved_slots(redis: Redis) -> None:
 # Pagination
 
 
-async def test_sync_reads_every_page_and_resumes_after_a_crash(redis: Redis) -> None:
-    tms = Harness(redis, FakeTms(230), script(Fault.NONE, Fault.ERROR_BEFORE, Fault.RATE_LIMITED))
-    checkpoint = SyncCheckpoint(redis, uuid.uuid4().hex)
-    stored: list[str] = []
-
-    async def crash_on_third_page(events: list[NdrEventPayload]) -> None:
-        if len(stored) == 100:
-            raise RuntimeError("crash")
-        stored.extend(event.awb for event in events)
-
-    async def store(events: list[NdrEventPayload]) -> None:
-        stored.extend(event.awb for event in events)
-
-    with pytest.raises(RuntimeError, match="crash"):
-        await sync_ndrs(tms.client, checkpoint, crash_on_third_page)
-    assert await sync_ndrs(tms.client, checkpoint, store) == 130
-    assert stored == [f"AWB{n}" for n in range(1, 231)]
-    assert await checkpoint.load() == 1
-
-
 @pytest.mark.parametrize(
     "body",
     [
-        {"data": []},
-        {"data": [], "next_page": 1},
-        {"data": [], "more": [], "next_page": None},
-        {"next_page": None},
+        {"data": [], "per_page": 50},
+        {"data": [], "per_page": 50, "total": "1"},
+        {"data": [], "per_page": 20, "total": 100},
+        {"data": [], "more": [], "per_page": 50, "total": 0},
+        {"per_page": 50, "total": 0},
     ],
 )
 async def test_unexpected_page_shape_is_an_error_not_an_empty_list(

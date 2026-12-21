@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Row, Select, select, tuple_
+from sqlalchemy import Select, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,7 @@ from app.db.models import (
     TmsAccount,
 )
 from app.tms.models import NdrEventPayload
+from app.tms.priority import contact_priority
 
 
 class TmsAccountRepository:
@@ -53,6 +54,21 @@ class NdrRepository:
         self._session = session
         self._cipher = cipher
 
+    async def unseen(
+        self, tms_account_id: int, events: Sequence[NdrEventPayload]
+    ) -> list[NdrEventPayload]:
+        """The events we haven't stored, in the same order."""
+        rows = await self._session.execute(
+            select(Shipment.awb, NdrEvent.attempt_no)
+            .join(NdrEvent, NdrEvent.shipment_id == Shipment.id)
+            .where(
+                Shipment.tms_account_id == tms_account_id,
+                Shipment.awb.in_({event.awb for event in events}),
+            )
+        )
+        known = {(awb, attempt_no) for awb, attempt_no in rows}
+        return [event for event in events if (event.awb, event.attempt_no) not in known]
+
     async def ingest(self, tms_account_id: int, events: Sequence[NdrEventPayload]) -> int:
         """Store new NDRs, each with one conversation. Returns how many were new.
 
@@ -68,7 +84,7 @@ class NdrRepository:
         inserted = await self._session.execute(
             insert(NdrEvent)
             .on_conflict_do_nothing(index_elements=["shipment_id", "attempt_no"])
-            .returning(NdrEvent.id, NdrEvent.shipment_id, NdrEvent.reason_code),
+            .returning(NdrEvent.id, NdrEvent.shipment_id, NdrEvent.attempt_no),
             [
                 {
                     "shipment_id": shipment_id,
@@ -84,19 +100,26 @@ class NdrRepository:
         )
         new = inserted.all()
         if new:
-            await self._open_conversations(new)
+            await self._open_conversations(
+                [(event_id, shipment, unique[shipment, no]) for event_id, shipment, no in new]
+            )
         return len(new)
 
-    async def _open_conversations(self, new: Sequence[Row[int, int, ReasonCode]]) -> None:
+    async def _open_conversations(self, new: Sequence[tuple[int, int, NdrEventPayload]]) -> None:
         conversations: list[dict[str, Any]] = []
         timeline: list[dict[str, Any]] = []
-        for event_id, shipment_id, reason in new:
+        for event_id, shipment_id, event in new:
             conversation_id = uuid.uuid4()
             conversations.append(
-                {"id": conversation_id, "ndr_event_id": event_id, "shipment_id": shipment_id}
+                {
+                    "id": conversation_id,
+                    "ndr_event_id": event_id,
+                    "shipment_id": shipment_id,
+                    "priority": contact_priority(event),
+                }
             )
             for event_type, data in (
-                (TimelineEventType.NDR_RECEIVED, {"reason_code": reason.value}),
+                (TimelineEventType.NDR_RECEIVED, {"reason_code": event.reason_code.value}),
                 (TimelineEventType.CONVERSATION_CREATED, {}),
             ):
                 timeline.append(
@@ -180,6 +203,21 @@ class ConversationSummary:
 class ConversationRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def to_contact(self, tms_account_id: int, limit: int) -> Sequence[Conversation]:
+        """Conversations nobody has started, most urgent first, then oldest first."""
+        rows = await self._session.scalars(
+            select(Conversation)
+            .join(Shipment, Shipment.id == Conversation.shipment_id)
+            .where(
+                Conversation.state == ConversationState.NEW,
+                Conversation.bot_paused.is_(False),
+                Shipment.tms_account_id == tms_account_id,
+            )
+            .order_by(Conversation.priority.desc(), Conversation.ndr_event_id)
+            .limit(limit)
+        )
+        return rows.all()
 
     @staticmethod
     def recent_query(

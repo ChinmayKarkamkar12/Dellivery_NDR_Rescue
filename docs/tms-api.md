@@ -20,6 +20,9 @@
 ## Seen in the sandbox (2026-12-21)
 
 - `GET /v1/ndr` returns `{"data", "page", "per_page", "total", "next_page"}`.
+- **New NDRs join at the end of the open list, and an NDR leaves it when it closes, for example after a booking.** Later NDRs then move up a place, so reading the pages forwards can skip some. Read them backwards.
+- `per_page` is capped at 50.
+- `POST /v1/webhooks` echoes the body back and gives no secret, so webhooks can't be verified. It accepts any value as a URL. Events have not been received yet, so their shape is unknown.
 - A shipment has `awb`, `brand`, `status`, `payment_mode`, `cod_amount`, `address`, `next_attempt` (`{"date", "slot"}` or null), `opted_out` and `timeline` (`{"at", "event", "detail"}`). Writes return the updated shipment without the timeline, plus `payment_link`.
 - Statuses: `NDR`, `REATTEMPT_SCHEDULED`, `RTO_CONFIRMED`. Payment modes: `COD`, `PREPAID_PENDING`.
 - Errors are `{"error": {"code", "message"}}`. Codes: `BAD_DATE`, `BAD_PINCODE`, `NOT_SERVICEABLE` (422), `OPTED_OUT` (409), `NOT_FOUND` (404).

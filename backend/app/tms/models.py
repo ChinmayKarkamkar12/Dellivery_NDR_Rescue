@@ -2,8 +2,9 @@
 
 from typing import Any
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
+from app.core.security import normalise_phone
 from app.db.enums import Language, ReasonCode
 
 
@@ -16,6 +17,12 @@ class Customer(_TmsModel):
     name: str
     phone: str
     preferred_language: Language | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def _must_be_a_mobile_number(cls, value: str) -> str:
+        normalise_phone(value)  # raises, so one bad number is skipped instead of failing a page
+        return value
 
 
 class Address(_TmsModel):

@@ -20,6 +20,7 @@ from sqlalchemy import (
     Index,
     MetaData,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -167,12 +168,20 @@ class Conversation(CreatedAt, Base):
         Index(None, "state", "reminder_due_at"),
         Index(None, "last_activity_at", "id"),
         Index(None, "shipment_id"),
+        Index(
+            "ix_conversations_to_contact",
+            text("priority DESC"),
+            "ndr_event_id",
+            postgresql_where=text("state = 'NEW'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     ndr_event_id: Mapped[int] = mapped_column(ForeignKey("ndr_events.id"), unique=True)
     shipment_id: Mapped[int] = mapped_column(ForeignKey("shipments.id"))
     state: Mapped[ConversationState] = mapped_column(server_default=ConversationState.NEW.value)
+    # See contact_priority. Higher first.
+    priority: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
     language: Mapped[Language | None]
     needs_human: Mapped[bool] = mapped_column(server_default=text("false"))
     bot_paused: Mapped[bool] = mapped_column(server_default=text("false"))
