@@ -1,0 +1,24 @@
+# secrets and client data (this repo is public)
+.env
+.env.*
+!.env.example
+/data/
+
+# python
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+
+# node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# local
+.claude/settings.local.json
+.idea/
+.vscode/
+.DS_Store

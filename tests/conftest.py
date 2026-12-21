@@ -1,0 +1,47 @@
+import os
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from pydantic import SecretStr
+
+from app.core.settings import Environment, Settings
+from app.main import create_app
+
+ClientFactory = Callable[[FastAPI], AbstractAsyncContextManager[httpx.AsyncClient]]
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return Settings(
+        env=Environment.TEST,
+        database_url=SecretStr(
+            os.getenv(
+                "TEST_DATABASE_URL",
+                "postgresql+asyncpg://ndr:ndr_local_only@127.0.0.1:5432/ndr",
+            )
+        ),
+        redis_url=SecretStr(os.getenv("TEST_REDIS_URL", "redis://127.0.0.1:6379/1")),
+    )
+
+
+@pytest.fixture
+def app(settings: Settings) -> FastAPI:
+    return create_app(settings)
+
+
+@pytest.fixture
+def client_for() -> ClientFactory:
+    @asynccontextmanager
+    async def make(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client,
+        ):
+            yield client
+
+    return make
