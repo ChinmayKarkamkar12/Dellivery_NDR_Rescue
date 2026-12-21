@@ -157,7 +157,7 @@ async def test_live_calls_keep_reserved_slots(redis: Redis) -> None:
     limiter = RateLimiter(redis, uuid.uuid4().hex, LimiterConfig(limit=5, live_reserve=2))
     background = [await limiter.try_acquire(Priority.BACKGROUND) for _ in range(4)]
     assert background[:3] == [0, 0, 0]
-    assert 0 < background[3] <= 61
+    assert 0 < background[3] <= 61.001  # the window, plus 1 ms so the slot is surely free
     live = [await limiter.try_acquire(Priority.LIVE) for _ in range(3)]
     assert live[:2] == [0, 0]
     assert live[2] > 0
