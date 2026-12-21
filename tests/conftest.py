@@ -4,27 +4,37 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from pydantic import SecretStr
 
+from app.core.security import PiiCipher
 from app.core.settings import Environment, Settings
 from app.main import create_app
 
 ClientFactory = Callable[[FastAPI], AbstractAsyncContextManager[httpx.AsyncClient]]
 
 
+def database_url() -> str:
+    return os.getenv(
+        "TEST_DATABASE_URL", "postgresql+asyncpg://ndr:ndr_local_only@127.0.0.1:5432/ndr"
+    )
+
+
 @pytest.fixture
 def settings() -> Settings:
     return Settings(
         env=Environment.TEST,
-        database_url=SecretStr(
-            os.getenv(
-                "TEST_DATABASE_URL",
-                "postgresql+asyncpg://ndr:ndr_local_only@127.0.0.1:5432/ndr",
-            )
-        ),
+        database_url=SecretStr(database_url()),
         redis_url=SecretStr(os.getenv("TEST_REDIS_URL", "redis://127.0.0.1:6379/1")),
+        pii_encryption_key=SecretStr(Fernet.generate_key().decode()),
+        pii_hash_key=SecretStr("test-hash-key-that-is-long-enough-1234"),
     )
+
+
+@pytest.fixture
+def cipher(settings: Settings) -> PiiCipher:
+    return PiiCipher.from_settings(settings)
 
 
 @pytest.fixture

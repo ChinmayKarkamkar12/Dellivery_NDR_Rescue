@@ -1,0 +1,294 @@
+"""All database access. Repositories never commit: the caller owns the transaction."""
+
+import json
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import Row, Select, select, tuple_
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.security import PiiCipher
+from app.db.enums import Action, ConversationState, Language, ReasonCode, TimelineEventType
+from app.db.models import (
+    Brand,
+    Conversation,
+    NdrEvent,
+    OptOut,
+    OutboxEntry,
+    Shipment,
+    TimelineEvent,
+    TmsAccount,
+)
+from app.tms.models import NdrEventPayload
+
+
+class TmsAccountRepository:
+    def __init__(self, session: AsyncSession, cipher: PiiCipher) -> None:
+        self._session = session
+        self._cipher = cipher
+
+    async def get_or_create(self, api_key: str, label: str) -> int:
+        key_hash = self._cipher.api_key_hash(api_key)
+        await self._session.execute(
+            insert(TmsAccount)
+            .values(
+                label=label,
+                api_key_hash=key_hash,
+                api_key_encrypted=self._cipher.encrypt(api_key),
+            )
+            .on_conflict_do_nothing(index_elements=["api_key_hash"])
+        )
+        result = await self._session.execute(
+            select(TmsAccount.id).where(TmsAccount.api_key_hash == key_hash)
+        )
+        return result.scalar_one()
+
+
+class NdrRepository:
+    def __init__(self, session: AsyncSession, cipher: PiiCipher) -> None:
+        self._session = session
+        self._cipher = cipher
+
+    async def ingest(self, tms_account_id: int, events: Sequence[NdrEventPayload]) -> int:
+        """Store new NDRs, each with one conversation. Returns how many were new.
+
+        Safe to repeat: an (awb, attempt_no) that is already stored is skipped. Shipment
+        details we already hold are kept, so a replayed event can't undo a correction.
+        """
+        if not events:
+            return 0
+        brand_ids = await self._brand_ids({event.brand for event in events})
+        shipment_ids = await self._shipment_ids(tms_account_id, events, brand_ids)
+
+        unique = {(shipment_ids[event.awb], event.attempt_no): event for event in events}
+        inserted = await self._session.execute(
+            insert(NdrEvent)
+            .on_conflict_do_nothing(index_elements=["shipment_id", "attempt_no"])
+            .returning(NdrEvent.id, NdrEvent.shipment_id, NdrEvent.reason_code),
+            [
+                {
+                    "shipment_id": shipment_id,
+                    "external_id": event.ndr_id,
+                    "reason_code": event.reason_code,
+                    "courier_remark": event.courier_remark,
+                    "attempt_no": attempt_no,
+                    "attempted_at": event.attempted_at,
+                    "raw_payload_encrypted": self._cipher.encrypt(event.model_dump_json()),
+                }
+                for (shipment_id, attempt_no), event in sorted(unique.items(), key=lambda i: i[0])
+            ],
+        )
+        new = inserted.all()
+        if new:
+            await self._open_conversations(new)
+        return len(new)
+
+    async def _open_conversations(self, new: Sequence[Row[int, int, ReasonCode]]) -> None:
+        conversations: list[dict[str, Any]] = []
+        timeline: list[dict[str, Any]] = []
+        for event_id, shipment_id, reason in new:
+            conversation_id = uuid.uuid4()
+            conversations.append(
+                {"id": conversation_id, "ndr_event_id": event_id, "shipment_id": shipment_id}
+            )
+            for event_type, data in (
+                (TimelineEventType.NDR_RECEIVED, {"reason_code": reason.value}),
+                (TimelineEventType.CONVERSATION_CREATED, {}),
+            ):
+                timeline.append(
+                    {
+                        "shipment_id": shipment_id,
+                        "conversation_id": conversation_id,
+                        "type": event_type,
+                        "data": data,
+                    }
+                )
+        await self._session.execute(insert(Conversation), conversations)
+        await self._session.execute(insert(TimelineEvent), timeline)
+
+    async def _brand_ids(self, names: set[str]) -> dict[str, int]:
+        # Sorted, so concurrent ingests take row locks in the same order.
+        await self._session.execute(
+            insert(Brand).on_conflict_do_nothing(index_elements=["name"]),
+            [{"name": name} for name in sorted(names)],
+        )
+        rows = await self._session.execute(select(Brand).where(Brand.name.in_(names)))
+        return {brand.name: brand.id for brand in rows.scalars()}
+
+    async def _shipment_ids(
+        self, tms_account_id: int, events: Sequence[NdrEventPayload], brand_ids: dict[str, int]
+    ) -> dict[str, int]:
+        by_awb = {event.awb: event for event in events}
+        await self._session.execute(
+            insert(Shipment).on_conflict_do_nothing(index_elements=["tms_account_id", "awb"]),
+            [
+                {
+                    "tms_account_id": tms_account_id,
+                    "brand_id": brand_ids[event.brand],
+                    "awb": awb,
+                    "phone_hash": self._cipher.phone_hash(event.customer.phone),
+                    "phone_encrypted": self._cipher.encrypt(event.customer.phone),
+                    "customer_name_encrypted": self._cipher.encrypt(event.customer.name),
+                    "address_encrypted": self._cipher.encrypt(event.address.model_dump_json()),
+                    "city": event.address.city,
+                    "pincode": event.address.pincode,
+                    "cod_amount_paise": event.cod_amount * 100,
+                    "payment_mode": event.payment_mode,
+                    "preferred_language": event.customer.preferred_language,
+                    "items": event.items,
+                }
+                for awb, event in sorted(by_awb.items())
+            ],
+        )
+        rows = await self._session.execute(
+            select(Shipment.awb, Shipment.id).where(
+                Shipment.tms_account_id == tms_account_id, Shipment.awb.in_(by_awb)
+            )
+        )
+        return {awb: shipment_id for awb, shipment_id in rows}
+
+
+@dataclass(frozen=True)
+class ConversationSummary:
+    id: uuid.UUID
+    awb: str
+    brand: str
+    reason_code: ReasonCode
+    attempt_no: int
+    state: ConversationState
+    language: Language | None
+    needs_human: bool
+    last_activity_at: datetime
+
+
+class ConversationRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def recent_query(
+        limit: int, before: tuple[datetime, uuid.UUID] | None
+    ) -> Select[*tuple[Any, ...]]:
+        query = (
+            select(
+                Conversation.id,
+                Shipment.awb,
+                Brand.name,
+                NdrEvent.reason_code,
+                NdrEvent.attempt_no,
+                Conversation.state,
+                Conversation.language,
+                Conversation.needs_human,
+                Conversation.last_activity_at,
+            )
+            .join(Shipment, Shipment.id == Conversation.shipment_id)
+            .join(Brand, Brand.id == Shipment.brand_id)
+            .join(NdrEvent, NdrEvent.id == Conversation.ndr_event_id)
+            .order_by(Conversation.last_activity_at.desc(), Conversation.id.desc())
+            .limit(limit)
+        )
+        if before is not None:
+            query = query.where(tuple_(Conversation.last_activity_at, Conversation.id) < before)
+        return query
+
+    async def recent(
+        self, limit: int = 50, before: tuple[datetime, uuid.UUID] | None = None
+    ) -> list[ConversationSummary]:
+        """Most recently active first. Pass the last row's (last_activity_at, id) to page."""
+        rows = await self._session.execute(self.recent_query(limit, before))
+        return [ConversationSummary(*row) for row in rows]
+
+
+class OutboxRepository:
+    def __init__(self, session: AsyncSession, cipher: PiiCipher) -> None:
+        self._session = session
+        self._cipher = cipher
+
+    async def enqueue(
+        self,
+        *,
+        idempotency_key: str,
+        ndr_event_id: int,
+        conversation_id: uuid.UUID,
+        action: Action,
+        payload: dict[str, Any],
+        outcome_id: int | None = None,
+    ) -> bool:
+        """Queue a TMS write. Returns False if this exact write is already queued.
+
+        Raises IntegrityError for a second, different re-attempt on the same NDR.
+        """
+        inserted = await self._session.execute(
+            insert(OutboxEntry)
+            .values(
+                idempotency_key=idempotency_key,
+                ndr_event_id=ndr_event_id,
+                conversation_id=conversation_id,
+                outcome_id=outcome_id,
+                action=action,
+                payload_encrypted=self._cipher.encrypt(json.dumps(payload, ensure_ascii=False)),
+            )
+            .on_conflict_do_nothing(index_elements=["idempotency_key"])
+            .returning(OutboxEntry.id)
+        )
+        return inserted.scalar_one_or_none() is not None
+
+
+class TimelineRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def append(
+        self,
+        shipment_id: int,
+        event_type: TimelineEventType,
+        data: dict[str, Any] | None = None,
+        conversation_id: uuid.UUID | None = None,
+    ) -> None:
+        """`data` is stored in plain text, so it must not contain personal data."""
+        await self._session.execute(
+            insert(TimelineEvent).values(
+                shipment_id=shipment_id,
+                conversation_id=conversation_id,
+                type=event_type,
+                data=data or {},
+            )
+        )
+
+    async def for_shipment(
+        self, shipment_id: int, limit: int = 100, after_id: int = 0
+    ) -> Sequence[TimelineEvent]:
+        """Oldest first. Pass the last row's id to page."""
+        rows = await self._session.scalars(
+            select(TimelineEvent)
+            .where(TimelineEvent.shipment_id == shipment_id, TimelineEvent.id > after_id)
+            .order_by(TimelineEvent.id)
+            .limit(limit)
+        )
+        return rows.all()
+
+
+class OptOutRepository:
+    def __init__(self, session: AsyncSession, cipher: PiiCipher) -> None:
+        self._session = session
+        self._cipher = cipher
+
+    async def add(self, tms_account_id: int, phone: str) -> None:
+        await self._session.execute(
+            insert(OptOut)
+            .values(tms_account_id=tms_account_id, phone_hash=self._cipher.phone_hash(phone))
+            .on_conflict_do_nothing(index_elements=["tms_account_id", "phone_hash"])
+        )
+
+    async def is_opted_out(self, tms_account_id: int, phone: str) -> bool:
+        found = await self._session.scalar(
+            select(OptOut.id).where(
+                OptOut.tms_account_id == tms_account_id,
+                OptOut.phone_hash == self._cipher.phone_hash(phone),
+            )
+        )
+        return found is not None

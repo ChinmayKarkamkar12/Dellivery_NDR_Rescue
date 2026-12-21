@@ -6,10 +6,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api import health
-from app.core.db import create_engine
+from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import create_redis
+from app.core.security import PiiCipher
 from app.core.settings import Environment, Settings, get_settings
 
 
@@ -21,6 +22,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Both connect lazily, so the app still starts while a dependency is down.
         app.state.engine = create_engine(settings)
+        app.state.sessions = create_session_factory(app.state.engine)
         app.state.redis = create_redis(settings)
         try:
             yield
@@ -35,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if docs_enabled else None,
     )
     app.state.settings = settings
+    app.state.cipher = PiiCipher.from_settings(settings)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(health.router)
     return app

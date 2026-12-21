@@ -1,6 +1,14 @@
 # Local development only. Ports bind to 127.0.0.1 and the credentials are throwaway.
 name: ndr-rescue
 
+x-backend-env: &backend-env
+  ENV: local
+  DATABASE_URL: postgresql+asyncpg://ndr:ndr_local_only@postgres:5432/ndr
+  REDIS_URL: redis://redis:6379/0
+  # LOCAL ONLY. Staging and production refuse to start with these two keys.
+  PII_ENCRYPTION_KEY: TE9DQUwtT05MWS1uZXZlci11c2UtaW4tcHJvZC0wMDA=
+  PII_HASH_KEY: LOCAL-ONLY-hash-key-never-use-in-production
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -25,18 +33,23 @@ services:
       timeout: 3s
       retries: 30
 
-  web:
-    build:
+  migrate:
+    build: &backend-build
       context: .
       dockerfile: backend/Dockerfile
-    environment:
-      ENV: local
-      DATABASE_URL: postgresql+asyncpg://ndr:ndr_local_only@postgres:5432/ndr
-      REDIS_URL: redis://redis:6379/0
+    command: ["alembic", "upgrade", "head"]
+    environment: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    build: *backend-build
+    environment: *backend-env
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
     healthcheck:
       test:
         - CMD
