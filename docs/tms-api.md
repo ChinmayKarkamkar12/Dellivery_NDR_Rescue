@@ -1,6 +1,6 @@
 # Dellivery TMS API (sandbox)
 
-- **Base URL:** `https://d1koyi9gmfyw6w.cloudfront.net`
+- **Base URL:** `https://d2fx6o52qv8n2b.cloudfront.net`
 - **Auth:** `Authorization: Bearer <key>`. Get a key with `POST /v1/sandbox/tenants` `{"name"}`.
 - **Limits:** 30 requests per minute per key (429 + `Retry-After`). The service is flaky; retry 5xx.
 
@@ -16,5 +16,17 @@
 | GET | `/v1/pincodes/{pincode}` | | Serviceability |
 | POST | `/v1/webhooks` | `{"url"}` | Receive `ndr.created` events |
 | POST | `/v1/sandbox/ndr` | `{"reason_code","language","customer_name"}` | Create a fresh NDR for testing |
+
+## Seen in the sandbox (2026-12-21)
+
+- `GET /v1/ndr` returns `{"data", "page", "per_page", "total", "next_page"}`.
+- A shipment has `awb`, `brand`, `status`, `payment_mode`, `cod_amount`, `address`, `next_attempt` (`{"date", "slot"}` or null), `opted_out` and `timeline` (`{"at", "event", "detail"}`). Writes return the updated shipment without the timeline, plus `payment_link`.
+- Statuses: `NDR`, `REATTEMPT_SCHEDULED`, `RTO_CONFIRMED`. Payment modes: `COD`, `PREPAID_PENDING`.
+- Errors are `{"error": {"code", "message"}}`. Codes: `BAD_DATE`, `BAD_PINCODE`, `NOT_SERVICEABLE` (422), `OPTED_OUT` (409), `NOT_FOUND` (404).
+- Pincodes return `{"pincode", "valid", "serviceable"}`.
+- Repeating a key returns the first answer with an `idempotent-replay: true` header, even if the body changed.
+- **The TMS does not stop double bookings.** A second re-attempt with a new key is accepted, and so is a re-attempt after an RTO.
+
+## Rules
 
 Writes accept an `Idempotency-Key` header. Re-attempt dates: today to 3 days ahead (IST), not Sunday.

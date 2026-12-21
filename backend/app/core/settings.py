@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     # Changing either key makes existing encrypted data or phone lookups unusable.
     pii_encryption_key: SecretStr
     pii_hash_key: SecretStr = Field(min_length=32)
-    tms_base_url: str = "https://d1koyi9gmfyw6w.cloudfront.net"
+    tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_api_key: SecretStr | None = None
     log_level: LogLevel = LogLevel.INFO
     readiness_timeout_s: float = Field(default=2.0, gt=0, le=10)

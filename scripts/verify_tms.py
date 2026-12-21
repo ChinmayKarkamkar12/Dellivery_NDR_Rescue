@@ -147,10 +147,11 @@ async def verify(writes: int) -> bool:
             else:
                 failures.append("a write never finished")
             shipment = await client.shipment(awb, deadline_s=90)
-            seen = str(shipment).count(day.isoformat())
-            results[f"date appears {seen}x in shipment"] += 1
+            bookings = [e for e in shipment["timeline"] if e["event"] == "REATTEMPT_SCHEDULED"]
+            results[f"booked {len(bookings)}x"] += 1
+            if len(bookings) != 1:
+                failures.append(f"{awb} was booked {len(bookings)} times")
         print("Writes:", dict(results))
-        print("Compare the 'date appears' counts with the shipment shape: one booking each.")
 
     await redis.aclose()
     outcomes = Counter(record.outcome.value for record in records)

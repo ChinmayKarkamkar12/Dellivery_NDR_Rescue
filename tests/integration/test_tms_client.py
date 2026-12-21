@@ -19,7 +19,15 @@ from app.db.repositories import (
 )
 from app.tms.breaker import CircuitBreaker
 from app.tms.client import CallOutcome, WriteResult, _retry_after
-from app.tms.commands import Reattempt, Slot, SwitchToPrepaid
+from app.tms.commands import (
+    Command,
+    OptOutCustomer,
+    Reattempt,
+    ReturnToOrigin,
+    Slot,
+    SwitchToPrepaid,
+    UpdateAddress,
+)
 from app.tms.errors import (
     InvalidReattemptDate,
     TmsProtocolError,
@@ -62,7 +70,7 @@ async def test_client_errors_are_not_retried(redis: Redis) -> None:
     tms = Harness(redis)
     with pytest.raises(TmsRejected) as error:
         await tms.client.shipment("NOPE")
-    assert error.value.status == 404
+    assert (error.value.status, error.value.code) == (404, "NOT_FOUND")
     assert len(tms.transport.requests) == 1
 
 
@@ -117,7 +125,7 @@ async def test_open_breaker_makes_no_calls(redis: Redis) -> None:
 async def test_pincode_and_sandbox_ndr(redis: Redis) -> None:
     tms = Harness(redis, choose=script(Fault.ERROR_BEFORE))
     assert await tms.client.is_serviceable("411021") is True
-    assert await tms.client.is_serviceable("110001") is False
+    assert await tms.client.is_serviceable("999999") is False
     created = await tms.client.create_sandbox_ndr(ReasonCode.COD_NOT_READY, Language.TA, "Test")
     [found] = await tms.client.ndrs_for(created["awb"])
     assert found.reason_code is ReasonCode.COD_NOT_READY
@@ -261,7 +269,7 @@ async def test_total_outage_reports_whether_the_write_is_in_doubt(redis: Redis) 
 
 async def test_unreadable_shipment_relies_on_the_key(redis: Redis) -> None:
     tms = Harness(redis, choose=script(Fault.LOST_RESPONSE))
-    tms.fake.hidden_fields = {"reattempt"}
+    tms.fake.hidden_fields = {"next_attempt"}
     assert await tms.client.write("AWB1", BOOKING, "k") is WriteResult.APPLIED
     assert tms.methods == ["POST", "GET", "POST"]
     assert tms.fake.writes == [("AWB1", "reattempt")]
@@ -274,7 +282,7 @@ async def test_refusal_caused_by_our_own_slow_write_counts_as_success(redis: Red
     def choose(request: httpx.Request) -> Fault:
         fault = faults(request)
         if fault is Fault.REFUSED:  # the first POST lands late, so the TMS refuses the second
-            fake.shipments["AWB1"]["reattempt"] = BOOKING.body()
+            fake.shipments["AWB1"]["next_attempt"] = BOOKING.body()
         return fault
 
     tms = Harness(redis, fake, choose)
@@ -305,6 +313,35 @@ async def test_rejection_is_final(redis: Redis) -> None:
     with pytest.raises(TmsRejected):
         await tms.client.write("NOPE", SwitchToPrepaid(), "k")
     assert tms.methods == ["POST"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        BOOKING,
+        UpdateAddress(line1="Flat 1", landmark="SBI ATM", city="Pune", pincode="411021"),
+        SwitchToPrepaid(),
+        ReturnToOrigin(reason="refused"),
+        OptOutCustomer(),
+    ],
+    ids=lambda command: command.action.value,
+)
+async def test_every_kind_of_write_survives_a_lost_response(redis: Redis, command: Command) -> None:
+    tms = Harness(redis, FakeTms(dedupe=False, now=lambda: NOW), script(Fault.LOST_RESPONSE))
+    assert await tms.client.write("AWB1", command, "k") is WriteResult.RECONCILED
+    assert len(tms.fake.writes) == 1
+
+
+async def test_refusals_carry_the_tms_error_code(redis: Redis) -> None:
+    tms = Harness(redis)
+    far = UpdateAddress(line1="Flat 1", landmark="SBI ATM", city="Pune", pincode="999999")
+    with pytest.raises(TmsRejected) as error:
+        await tms.client.write("AWB1", far, "k1")
+    assert error.value.code == "NOT_SERVICEABLE"
+    await tms.client.write("AWB1", OptOutCustomer(), "k2")
+    with pytest.raises(TmsRejected) as error:
+        await tms.client.write("AWB1", BOOKING, "k3")
+    assert error.value.code == "OPTED_OUT"
 
 
 # Timeline

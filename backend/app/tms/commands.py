@@ -1,8 +1,7 @@
 """The five shipment writes, and how to tell from a shipment whether one was applied.
 
-ASSUMPTION: the docs don't show the shipment response. `ShipmentSnapshot` is our best guess
-until checked against the sandbox. A field that isn't there gives None ("can't tell"), never a
-false "not applied".
+Field names and values were checked against the sandbox; see docs/tms-api.md. If one goes
+missing, the answer is None ("can't tell"), never a false "not applied".
 """
 
 import hashlib
@@ -26,7 +25,7 @@ class _Lenient(BaseModel):
     model_config = ConfigDict(extra="ignore", hide_input_in_errors=True)
 
 
-class SnapshotReattempt(_Lenient):
+class NextAttempt(_Lenient):
     date: str
     slot: str
 
@@ -42,7 +41,7 @@ class ShipmentSnapshot(_Lenient):
     status: str | None = None
     payment_mode: str | None = None
     address: SnapshotAddress | None = None
-    reattempt: SnapshotReattempt | None = None
+    next_attempt: NextAttempt | None = None
     opted_out: bool | None = None
 
     def has(self, field: str) -> bool:
@@ -72,9 +71,9 @@ class Reattempt(Command):
     note: str | None = None
 
     def applied(self, shipment: ShipmentSnapshot) -> bool | None:
-        if not shipment.has("reattempt"):
+        if not shipment.has("next_attempt"):
             return None
-        booked = shipment.reattempt
+        booked = shipment.next_attempt
         return booked is not None and (booked.date[:10], booked.slot) == (
             self.date.isoformat(),
             self.slot.value,
@@ -106,7 +105,8 @@ class SwitchToPrepaid(Command):
 
     def applied(self, shipment: ShipmentSnapshot) -> bool | None:
         mode = shipment.payment_mode
-        return None if mode is None else mode.lower() == "prepaid"
+        # PREPAID_PENDING until the customer pays.
+        return None if mode is None else mode.upper().startswith("PREPAID")
 
 
 class ReturnToOrigin(Command):
@@ -117,7 +117,7 @@ class ReturnToOrigin(Command):
 
     def applied(self, shipment: ShipmentSnapshot) -> bool | None:
         status = shipment.status
-        return None if status is None else status.lower().startswith("rto")
+        return None if status is None else status.upper().startswith("RTO")
 
 
 class OptOutCustomer(Command):

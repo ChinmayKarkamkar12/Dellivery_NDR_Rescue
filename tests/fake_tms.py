@@ -1,6 +1,6 @@
 """A fake TMS that follows docs/tms-api.md, plus a transport that breaks it on purpose.
 
-Response shapes the docs leave out are guesses, kept in step with app/tms/commands.py.
+Responses, statuses and error codes match what the real sandbox returned on 2026-12-21.
 Run it over real HTTP, with PYTHONPATH=backend set:
     uv run uvicorn tests.fake_tms:app --app-dir . --port 8900
 """
@@ -18,6 +18,14 @@ from fastapi.responses import JSONResponse
 
 from app.tms.dates import allowed_reattempt_dates
 from tests.factories import ndr_event
+
+
+def refusal(status: int, code: str) -> HTTPException:
+    return HTTPException(status, code)
+
+
+def serviceable(pincode: str) -> bool:
+    return len(pincode) == 6 and not pincode.startswith("9")
 
 
 class FakeTms:
@@ -46,10 +54,11 @@ class FakeTms:
     def _add_shipment(self, ndr: dict[str, Any]) -> None:
         self.shipments[ndr["awb"]] = {
             "awb": ndr["awb"],
-            "status": "ndr",
+            "status": "NDR",
             "payment_mode": ndr["payment_mode"],
             "address": ndr["address"],
-            "reattempt": None,
+            "payment_link": None,
+            "next_attempt": None,
             "opted_out": False,
             "timeline": [],
         }
@@ -58,19 +67,26 @@ class FakeTms:
         self, awb: str, action: str, key: str | None, changes: dict[str, Any]
     ) -> dict[str, Any]:
         if awb not in self.shipments:
-            raise HTTPException(404, "unknown awb")
+            raise refusal(404, "NOT_FOUND")
         if key:
             self.seen_keys[awb].add(key)
             if self.dedupe and key in self._answers:
                 return self._answers[key]
+        if action == "reattempt" and self.shipments[awb]["opted_out"]:
+            raise refusal(409, "OPTED_OUT")
         self.shipments[awb].update(changes)
         self.writes.append((awb, action))
         if key:
-            self._answers[key] = {"ok": True}
-        return {"ok": True}
+            self._answers[key] = dict(self.shipments[awb])
+        return dict(self.shipments[awb])
 
     def _build(self) -> FastAPI:
         app = FastAPI()
+
+        @app.exception_handler(HTTPException)
+        async def as_tms_error(_: Request, error: HTTPException) -> JSONResponse:
+            return JSONResponse({"error": {"code": error.detail, "message": ""}}, error.status_code)
+
         Key = Header(default=None, alias="Idempotency-Key")
 
         @app.middleware("http")
@@ -109,28 +125,39 @@ class FakeTms:
         @app.get("/v1/shipments/{awb}")
         async def shipment(awb: str) -> dict[str, Any]:
             if awb not in self.shipments:
-                raise HTTPException(404, "unknown awb")
+                raise refusal(404, "NOT_FOUND")
             shipment = self.shipments[awb]
             return {k: v for k, v in shipment.items() if k not in self.hidden_fields}
 
         @app.post("/v1/shipments/{awb}/reattempt")
         async def reattempt(awb: str, body: dict[str, Any], key: str | None = Key) -> Any:
             if date.fromisoformat(body["date"]) not in allowed_reattempt_dates(self.now()):
-                raise HTTPException(422, "bad date")
+                raise refusal(422, "BAD_DATE")
             booked = {"date": body["date"], "slot": body["slot"]}
-            return self._apply(awb, "reattempt", key, {"reattempt": booked})
+            return self._apply(
+                awb, "reattempt", key, {"next_attempt": booked, "status": "REATTEMPT_SCHEDULED"}
+            )
 
         @app.post("/v1/shipments/{awb}/address")
         async def address(awb: str, body: dict[str, Any], key: str | None = Key) -> Any:
+            if len(body["pincode"]) != 6:
+                raise refusal(422, "BAD_PINCODE")
+            if not serviceable(body["pincode"]):
+                raise refusal(422, "NOT_SERVICEABLE")
             return self._apply(awb, "address", key, {"address": body})
 
         @app.post("/v1/shipments/{awb}/payment-mode")
         async def payment(awb: str, body: dict[str, Any], key: str | None = Key) -> Any:
-            return self._apply(awb, "payment-mode", key, {"payment_mode": body["mode"]})
+            return self._apply(
+                awb,
+                "payment-mode",
+                key,
+                {"payment_mode": "PREPAID_PENDING", "payment_link": f"https://pay.example/{awb}"},
+            )
 
         @app.post("/v1/shipments/{awb}/rto")
         async def rto(awb: str, body: dict[str, Any], key: str | None = Key) -> Any:
-            return self._apply(awb, "rto", key, {"status": "rto_requested"})
+            return self._apply(awb, "rto", key, {"status": "RTO_CONFIRMED"})
 
         @app.post("/v1/shipments/{awb}/opt-out")
         async def opt_out(awb: str, key: str | None = Key) -> Any:
@@ -138,7 +165,11 @@ class FakeTms:
 
         @app.get("/v1/pincodes/{pincode}")
         async def pincode(pincode: str) -> dict[str, Any]:
-            return {"pincode": pincode, "serviceable": pincode.startswith("4")}
+            return {
+                "pincode": pincode,
+                "valid": len(pincode) == 6,
+                "serviceable": serviceable(pincode),
+            }
 
         @app.post("/v1/sandbox/ndr")
         async def create_ndr(body: dict[str, Any]) -> dict[str, Any]:

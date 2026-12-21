@@ -8,10 +8,11 @@ class TmsError(Exception):
 class TmsRejected(TmsError):
     """The TMS understood the request and said no. Retrying won't help."""
 
-    def __init__(self, operation: str, status: int) -> None:
-        super().__init__(f"TMS rejected {operation} with status {status}")
+    def __init__(self, operation: str, status: int, code: str | None = None) -> None:
+        super().__init__(f"TMS rejected {operation} with status {status} ({code})")
         self.operation = operation
         self.status = status
+        self.code = code  # such as BAD_DATE, NOT_SERVICEABLE or OPTED_OUT
 
 
 class TmsUnavailable(TmsError):

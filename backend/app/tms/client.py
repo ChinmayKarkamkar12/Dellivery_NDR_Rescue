@@ -11,6 +11,7 @@ How a write avoids happening twice:
 
 import asyncio
 import random
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -404,7 +405,7 @@ class TmsClient:
             raise _Transient(CallOutcome.RATE_LIMITED, retry_after=retry_after)
         if not response.is_success:
             await report(CallOutcome.REJECTED, status, started)
-            raise TmsRejected(operation, status)
+            raise TmsRejected(operation, status, _error_code(response))
         await report(CallOutcome.OK, status, started)
         return response
 
@@ -474,6 +475,15 @@ def _retry_after(response: httpx.Response, now: datetime) -> float:
         return max(0.0, (parsedate_to_datetime(value) - now).total_seconds())
     except (ValueError, TypeError):
         return 5.0
+
+
+def _error_code(response: httpx.Response) -> str | None:
+    """The machine-readable code only. The message could repeat customer data."""
+    try:
+        code = response.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return code if isinstance(code, str) and re.fullmatch(r"[A-Z_]{1,40}", code) else None
 
 
 def _json(response: httpx.Response) -> dict[str, Any]:
