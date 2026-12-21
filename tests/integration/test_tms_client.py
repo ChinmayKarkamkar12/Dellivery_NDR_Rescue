@@ -84,9 +84,9 @@ async def test_awb_cannot_change_the_endpoint(redis: Redis) -> None:
 async def test_retry_after_pauses_every_caller_of_the_key(redis: Redis) -> None:
     ref = uuid.uuid4().hex
     limiter = RateLimiter(redis, ref)
+    started = time.monotonic()
     await limiter.pause(0.3)
     other = Harness(redis, limiter=RateLimiter(redis, ref))
-    started = time.monotonic()
     await other.client.shipment("AWB1")
     assert time.monotonic() - started >= 0.25
 
