@@ -4,4 +4,11 @@
 !alembic.ini
 !backend/app
 !backend/migrations
+!frontend/package.json
+!frontend/pnpm-lock.yaml
+!frontend/index.html
+!frontend/vite.config.ts
+!frontend/tsconfig.json
+!frontend/public
+!frontend/src
 **/__pycache__

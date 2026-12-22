@@ -4,6 +4,7 @@ import base64
 from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 from typing import Self
 
 from cryptography.fernet import Fernet
@@ -54,6 +55,12 @@ class Settings(BaseSettings):
     reminder_sweep_s: float = Field(default=15.0, gt=0)
     # "Try a demo chat": makes a fresh NDR on the TMS sandbox with TMS_API_KEY. Sandbox only.
     demo_chat_enabled: bool = False
+    # Runs the background worker inside the web process, for hosts with no worker on the
+    # free plan. Use one web instance only; a separate worker process is better.
+    worker_in_web: bool = False
+    # The built frontend (frontend/dist). Set in the image; unset in development, where
+    # Vite serves the frontend.
+    frontend_dir: Path | None = None
     readiness_timeout_s: float = Field(default=2.0, gt=0, le=10)
 
     # LLM. Keys are comma-separated; with none at all, every turn uses the rules-only replies.

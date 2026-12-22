@@ -2,7 +2,9 @@
 
 A chat agent that rescues failed cash-on-delivery orders. It takes non-delivery reports (NDRs) from a transport management system, agrees a next step with the customer in English, Hindi, Hinglish or Tamil, and writes the outcome back.
 
-**Status:** early build. The project skeleton, health checks, database layer, TMS client, NDR ingestion, LLM router, safety layer, conversation engine and eval hooks exist.
+**Live:** https://dellivery-ndr-rescue-qfw5.onrender.com (home page, customer chat demo at `/chat`, eval hooks). The free host sleeps when idle, so the first request after a quiet spell takes about a minute.
+
+**Status:** the conversation engine, eval hooks, write-back, reminders, customer chat and home page work. The ops console is next.
 
 ## Run it
 
@@ -114,5 +116,14 @@ Off unless `ADMIN_TOKEN` is set (404 otherwise); send `Authorization: Bearer <AD
 Phone numbers, names, street addresses, message text and TMS keys are encrypted before they reach the database. Phone lookups use a keyed hash. The shipment timeline is append-only, enforced by a database trigger.
 
 ## Configuration
+
+### Deploy (Render)
+
+One Docker web service from `backend/Dockerfile` (build context: the repo root) serves everything: the API and the built frontend. The image runs database migrations at start and listens on `PORT`; leave the start command empty. Add a Postgres and a Key Value (Redis) in the same region, then set:
+
+- `ENV=production`, `DATABASE_URL` (Render's internal URL with `postgresql://` changed to `postgresql+asyncpg://`), `REDIS_URL`
+- `PII_ENCRYPTION_KEY` (a Fernet key: `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`), `PII_HASH_KEY` and `ADMIN_TOKEN` (32+ random characters)
+- `TMS_API_KEY`, `GEMINI_API_KEYS`, `OPENROUTER_API_KEYS`
+- `EVAL_HOOKS_ENABLED=true`, `DEMO_CHAT_ENABLED=true`, and `WORKER_IN_WEB=true` when there is no separate worker service (Render's free plan has none). Run one web instance with it; with a paid worker, run `python -m app.workers` there instead and leave it off.
 
 Settings come from environment variables, listed in [.env.example](.env.example). The app won't start if a required one is missing. The two `PII_` keys in the example are LOCAL ONLY: staging and production refuse to start with them and read real keys from environment variables. Never commit `.env`, API keys or client data; put client files in `data/`, which git ignores.

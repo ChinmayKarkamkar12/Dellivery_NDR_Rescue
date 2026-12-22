@@ -5,11 +5,11 @@ import { PhoneFrame } from "./ChatPage";
 import { LANGUAGE_NAMES } from "./i18n";
 
 export const SCENARIOS = [
-  ["CUSTOMER_NOT_REACHABLE", "Courier couldn't reach the customer"],
-  ["FUTURE_DELIVERY_REQUESTED", "Customer asked for another day"],
-  ["ADDRESS_ISSUE", "Address problem"],
-  ["COD_NOT_READY", "Cash wasn't ready"],
-  ["CUSTOMER_REFUSED", "Customer refused the parcel"],
+  ["CUSTOMER_NOT_REACHABLE", "Courier couldn't reach the customer", "Asks if they still want it, and when"],
+  ["FUTURE_DELIVERY_REQUESTED", "Customer asked for another day", "Asks for a day and a time"],
+  ["ADDRESS_ISSUE", "Address problem", "Asks for the full address, a landmark and the pincode"],
+  ["COD_NOT_READY", "Cash wasn't ready", "Offers paying online or another day"],
+  ["CUSTOMER_REFUSED", "Customer refused the parcel", "Offers another try, paying online or a return"],
 ] as const;
 
 /** Start a demo chat: a fresh failed delivery on the TMS sandbox, in the chosen language. */
@@ -29,17 +29,32 @@ export function DemoPicker() {
 
   return (
     <PhoneFrame>
-      <header className="bg-primary px-4 py-3 text-white">
-        <h1 className="text-lg font-semibold">Try the customer chat</h1>
-        <p className="text-sm text-white/80">A demo channel. No real customer is contacted.</p>
+      <header className="flex items-center gap-2 bg-primary px-2 py-3 text-white">
+        <a
+          href="/"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate("/");
+          }}
+          aria-label="Back to the home page"
+          className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-white/10"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden className="size-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M15 5l-7 7 7 7" />
+          </svg>
+        </a>
+        <div>
+          <h1 className="text-lg font-semibold">Try the customer chat</h1>
+          <p className="text-sm text-white/80">A demo channel. No real customer is contacted.</p>
+        </div>
       </header>
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 font-semibold">What went wrong with the delivery?</legend>
-          {SCENARIOS.map(([code, label]) => (
+          {SCENARIOS.map(([code, label, hint]) => (
             <label
               key={code}
-              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--radius-card)] border border-slate-200 bg-white px-3 has-[:checked]:border-primary has-[:checked]:bg-primary-soft dark:border-slate-800 dark:bg-slate-900 dark:has-[:checked]:bg-teal-950"
+              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--radius-card)] border border-slate-200 bg-white px-3 py-2 has-[:checked]:border-primary has-[:checked]:bg-primary-soft dark:border-slate-800 dark:bg-slate-900 dark:has-[:checked]:bg-teal-950"
             >
               <input
                 type="radio"
@@ -48,8 +63,14 @@ export function DemoPicker() {
                 checked={reason === code}
                 onChange={() => setReason(code)}
                 className="accent-primary"
+                aria-describedby={`hint-${code}`}
               />
-              {label}
+              <span className="flex flex-col">
+                {label}
+                <span id={`hint-${code}`} className="text-sm text-slate-500 dark:text-slate-400">
+                  {hint}
+                </span>
+              </span>
             </label>
           ))}
         </fieldset>

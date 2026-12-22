@@ -10,6 +10,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from app.agent.lock import ConversationLock
 from app.api import chat as chat_api
 from app.core.settings import Settings
 from app.main import create_app
@@ -207,8 +208,43 @@ async def test_the_stream_sends_new_messages_as_they_arrive(
     updates = events(stream.text)
     senders = [m["sender"] for update in updates for m in update["messages"]]
     assert senders == ["bot", "customer", "bot"]  # each message once, in order
+    # An update can also carry only a change of state, such as typing stopping just after the
+    # reply was saved, so check the event id on updates that brought messages.
+    for update in updates:
+        if update["messages"]:
+            assert update["id"] == update["messages"][-1]["id"]
     assert updates[-1]["state"] == "CONFIRMING"
-    assert updates[-1]["id"] == updates[-1]["messages"][-1]["id"]
+    assert updates[-1]["typing"] is False
+
+
+async def test_typing_can_stop_after_the_reply_arrives(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The race that made the stream test flaky, forced: the reply is saved while the lock
+    still looks held, then typing stops in an update of its own, with no messages."""
+    monkeypatch.setattr(chat_api, "STREAM_POLL_S", 0.1)
+    monkeypatch.setattr(chat_api, "STREAM_MAX_S", 2.0)
+    token = await chat.demo()
+    typing = False
+
+    async def is_held(self: object, conversation_id: object) -> bool:
+        return typing
+
+    monkeypatch.setattr(ConversationLock, "is_held", is_held)
+
+    async def customer() -> None:
+        nonlocal typing
+        await asyncio.sleep(0.4)
+        typing = True
+        await chat.say(token, "tomorrow evening")
+        await asyncio.sleep(0.4)  # the reply is visible, typing still shows
+        typing = False
+
+    stream, _ = await asyncio.gather(chat.client.get(f"/api/chat/{token}/stream"), customer())
+    updates = events(stream.text)
+    assert [u["typing"] for u in updates if u["messages"]][-1] is True
+    assert updates[-1]["messages"] == [] and updates[-1]["typing"] is False
+    assert updates[-1]["id"] == [u for u in updates if u["messages"]][-1]["id"]
 
 
 async def test_a_reconnecting_stream_resumes_after_the_last_event(

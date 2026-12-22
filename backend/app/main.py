@@ -1,6 +1,8 @@
 """Application factory. Run with: uvicorn app.main:create_app --factory"""
 
-from collections.abc import AsyncIterator, Callable
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -10,12 +12,33 @@ from fastapi import FastAPI
 from app.agent.runtime import build_runtime
 from app.api import chat, health, ops, webhooks
 from app.api import eval as eval_hooks
+from app.api.frontend import mount_frontend
 from app.core.db import create_engine, create_session_factory
-from app.core.logging import configure_logging
+from app.core.logging import configure_logging, get_logger
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import create_redis
 from app.core.security import ChatLinks, PiiCipher
 from app.core.settings import Environment, Settings, get_settings
+from app.workers.__main__ import background_jobs
+
+logger = get_logger(__name__)
+
+
+RESTART_AFTER_S = 30.0
+
+
+async def keep_running(name: str, start: Callable[[], Awaitable[None]]) -> None:
+    """Runs a background job until cancelled, restarting it after a crash. In the web
+    process nothing else would notice a job that died: the site would stay up without it."""
+    while True:
+        try:
+            await start()
+            logger.error("background_job_stopped", job=name)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("background_job_crashed", job=name)
+        await asyncio.sleep(RESTART_AFTER_S)
 
 
 def create_app(
@@ -46,7 +69,22 @@ def create_app(
                 app.state.orchestrator = runtime.orchestrator
                 app.state.reminders = runtime.reminders
                 app.state.chat = runtime.chat
-                yield
+                jobs: list[asyncio.Task[None]] = []
+                if settings.worker_in_web:
+                    for name, start in background_jobs(
+                        settings, runtime, app.state.sessions, app.state.redis, app.state.cipher
+                    ).items():
+                        jobs.append(asyncio.create_task(keep_running(name, start), name=name))
+                    logger.info("worker_started", where="web", jobs=len(jobs))
+                app.state.background_jobs = jobs
+                try:
+                    yield
+                finally:
+                    for task in jobs:
+                        task.cancel()
+                    for task in jobs:
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await task
         finally:
             await app.state.redis.aclose()
             await app.state.engine.dispose()
@@ -68,4 +106,6 @@ def create_app(
         app.include_router(eval_hooks.router)
     if settings.admin_token is not None:
         app.include_router(ops.router)
+    if settings.frontend_dir is not None:
+        mount_frontend(app, settings.frontend_dir)
     return app

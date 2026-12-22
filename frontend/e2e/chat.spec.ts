@@ -83,3 +83,14 @@ test("first paint is quick", async ({ page }) => {
   expect(fcp).toBeGreaterThan(0);
   expect(fcp).toBeLessThan(3000);
 });
+
+test("the home page fits a phone and leads to the chat", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "हिन्दी" }).click();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.getByRole("link", { name: "Try the customer chat" }).click();
+  await expect(page.getByRole("button", { name: "Start the chat" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to the home page" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Failed COD deliveries");
+});

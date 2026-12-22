@@ -11,7 +11,7 @@ test("shows ready when the backend is ready", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 200 })));
   render(<App />);
   expect(screen.getByRole("status").textContent).toContain("Checking");
-  expect(await screen.findByText("Backend is ready")).toBeTruthy();
+  expect(await screen.findByText("Service is up")).toBeTruthy();
 });
 
 test.each([
@@ -20,5 +20,5 @@ test.each([
 ])("shows unavailable on %s", async (_name, respond) => {
   vi.stubGlobal("fetch", vi.fn(respond));
   render(<App />);
-  expect(await screen.findByText("Backend is unavailable")).toBeTruthy();
+  expect(await screen.findByText("Service is unavailable")).toBeTruthy();
 });
