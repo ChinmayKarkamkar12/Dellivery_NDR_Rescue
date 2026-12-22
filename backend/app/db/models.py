@@ -266,9 +266,16 @@ class OptOut(BigIntId, CreatedAt, Base):
 
 class LlmCall(BigIntId, CreatedAt, Base):
     __tablename__ = "llm_calls"
-    __table_args__ = (Index(None, "conversation_id"), Index(None, "created_at"))
+    __table_args__ = (
+        Index(None, "conversation_id"),
+        Index(None, "created_at"),
+        Index(None, "request_id"),
+    )
 
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("conversations.id"))
+    # All attempts of one request share it; attempt counts from 1.
+    request_id: Mapped[uuid.UUID]
+    attempt: Mapped[int] = mapped_column(SmallInteger)
     provider: Mapped[str]
     model: Mapped[str]
     key_id: Mapped[str]  # a label for the key, never the key

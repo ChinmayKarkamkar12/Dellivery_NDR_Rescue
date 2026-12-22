@@ -16,6 +16,7 @@ from app.db.enums import Action, ConversationState, Language, ReasonCode, Timeli
 from app.db.models import (
     Brand,
     Conversation,
+    LlmCall,
     NdrEvent,
     OptOut,
     OutboxEntry,
@@ -23,6 +24,7 @@ from app.db.models import (
     TimelineEvent,
     TmsAccount,
 )
+from app.llm.types import CallRecord
 from app.tms.models import NdrEventPayload
 from app.tms.priority import contact_priority
 
@@ -342,3 +344,32 @@ class OptOutRepository:
             )
         )
         return found is not None
+
+
+class LlmCallRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, records: Sequence[CallRecord]) -> None:
+        """Store every attempt of a request. Records hold no key and no message text."""
+        if not records:
+            return
+        await self._session.execute(
+            insert(LlmCall),
+            [
+                {
+                    "request_id": r.request_id,
+                    "attempt": r.attempt,
+                    "conversation_id": r.conversation_id,
+                    "provider": r.provider,
+                    "model": r.model,
+                    "key_id": r.key_id,
+                    "status": r.status.value,
+                    "input_tokens": r.input_tokens,
+                    "output_tokens": r.output_tokens,
+                    "cost_usd": r.cost_usd,
+                    "latency_ms": r.latency_ms,
+                }
+                for r in records
+            ],
+        )

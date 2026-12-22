@@ -1,6 +1,7 @@
 """Typed application settings. The only place that reads environment variables."""
 
 import base64
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from typing import Self
@@ -45,6 +46,27 @@ class Settings(BaseSettings):
     log_level: LogLevel = LogLevel.INFO
     readiness_timeout_s: float = Field(default=2.0, gt=0, le=10)
 
+    # LLM. Keys are comma-separated; with none at all, every turn uses the rules-only replies.
+    gemini_api_keys: SecretStr | None = None
+    openrouter_api_keys: SecretStr | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
+    # Sent as thinkingConfig.thinkingLevel; "default" sends no setting and lets the model choose.
+    gemini_thinking_level: str = "minimal"
+    # Tried in this order inside one OpenRouter request.
+    openrouter_models: str = (
+        "nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free,z-ai/glm-5.3:free"
+    )
+    # Measured: a flash-lite answer that hasn't come in 2.5 s rarely comes at all, so the
+    # time is better spent on the next provider.
+    llm_attempt_timeout_s: float = Field(default=2.5, gt=0, le=30)
+    llm_turn_budget_s: float = Field(default=6.0, gt=0, le=60)
+    # USD per million tokens, at list price. Free-tier calls cost nothing, but recording the
+    # list price shows what the same traffic would cost on a paid plan.
+    gemini_price_input_per_m: Decimal = Field(default=Decimal("0.30"), ge=0)
+    gemini_price_output_per_m: Decimal = Field(default=Decimal("2.50"), ge=0)
+    openrouter_price_input_per_m: Decimal = Field(default=Decimal(0), ge=0)
+    openrouter_price_output_per_m: Decimal = Field(default=Decimal(0), ge=0)
+
     @field_validator("pii_encryption_key")
     @classmethod
     def _must_be_a_fernet_key(cls, value: SecretStr) -> SecretStr:
@@ -63,6 +85,14 @@ class Settings(BaseSettings):
             if any(key.startswith(LOCAL_ONLY_MARKER) for key in (encryption_key, hash_key)):
                 raise ValueError("LOCAL ONLY keys are not allowed here; set PII_* to real keys")
         return self
+
+
+def split_list(value: SecretStr | str | None) -> list[str]:
+    """Items of a comma-separated setting, without blanks."""
+    if value is None:
+        return []
+    text = value.get_secret_value() if isinstance(value, SecretStr) else value
+    return [item.strip() for item in text.split(",") if item.strip()]
 
 
 @lru_cache
