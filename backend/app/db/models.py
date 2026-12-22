@@ -188,6 +188,7 @@ class Conversation(CreatedAt, Base):
     assigned_to: Mapped[str | None]
     reminder_due_at: Mapped[datetime | None]
     reminder_sent_at: Mapped[datetime | None]
+    draft_encrypted: Mapped[str | None]  # JSON of app.agent.policy.Draft
     last_activity_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 

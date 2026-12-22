@@ -12,14 +12,24 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import PiiCipher
-from app.db.enums import Action, ConversationState, Language, ReasonCode, TimelineEventType
+from app.db.enums import (
+    Action,
+    ConversationState,
+    Direction,
+    Language,
+    ReasonCode,
+    Sender,
+    TimelineEventType,
+)
 from app.db.models import (
     Brand,
     Conversation,
     LlmCall,
+    Message,
     NdrEvent,
     OptOut,
     OutboxEntry,
+    Outcome,
     Shipment,
     TimelineEvent,
     TmsAccount,
@@ -378,3 +388,61 @@ class LlmCallRepository:
                 for r in records
             ],
         )
+
+
+class MessageRepository:
+    def __init__(self, session: AsyncSession, cipher: PiiCipher) -> None:
+        self._session = session
+        self._cipher = cipher
+
+    async def add(
+        self,
+        conversation_id: uuid.UUID,
+        direction: Direction,
+        sender: Sender,
+        text: str,
+        masked_text: str,
+        language: Language | None,
+        latency_ms: int | None = None,
+    ) -> None:
+        """`masked_text` is kept in plain text for the console and evals: mask it first."""
+        self._session.add(
+            Message(
+                conversation_id=conversation_id,
+                direction=direction,
+                sender=sender,
+                text_encrypted=self._cipher.encrypt(text),
+                masked_text=masked_text,
+                language=language,
+                latency_ms=latency_ms,
+            )
+        )
+        await self._session.flush()
+
+    async def last_outbound(self, conversation_id: uuid.UUID) -> str | None:
+        encrypted = await self._session.scalar(
+            select(Message.text_encrypted)
+            .where(Message.conversation_id == conversation_id, Message.direction == Direction.OUT)
+            .order_by(Message.id.desc())
+            .limit(1)
+        )
+        return self._cipher.decrypt(encrypted) if encrypted else None
+
+
+class OutcomeRepository:
+    def __init__(self, session: AsyncSession, cipher: PiiCipher) -> None:
+        self._session = session
+        self._cipher = cipher
+
+    async def add_confirmed(
+        self, conversation_id: uuid.UUID, action: Action, payload: dict[str, Any], at: datetime
+    ) -> int:
+        outcome = Outcome(
+            conversation_id=conversation_id,
+            action=action,
+            payload_encrypted=self._cipher.encrypt(json.dumps(payload, ensure_ascii=False)),
+            confirmed_at=at,
+        )
+        self._session.add(outcome)
+        await self._session.flush()
+        return outcome.id

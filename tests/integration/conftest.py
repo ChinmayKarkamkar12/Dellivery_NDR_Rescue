@@ -47,6 +47,16 @@ def migrated_url() -> Iterator[str]:
         yield url
 
 
+@pytest.fixture(scope="session")
+def committed_url() -> Iterator[str]:
+    """For tests that really commit, such as the app end to end. The `session` fixture's
+    database rolls back after each test, and its tests expect it empty; this one keeps rows,
+    so tests here use unique keys and AWBs."""
+    for url in temporary_database("ndr_test_committed"):
+        command.upgrade(alembic_config(url), "head")
+        yield url
+
+
 @pytest.fixture
 def empty_url() -> Iterator[str]:
     yield from temporary_database("ndr_test_migrations")

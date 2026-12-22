@@ -4,14 +4,12 @@ import asyncio
 import contextlib
 import signal
 
+from app.agent.runtime import build_runtime
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging, get_logger
 from app.core.redis import create_redis
 from app.core.security import PiiCipher
 from app.core.settings import Settings, get_settings
-from app.tms.breaker import CircuitBreaker
-from app.tms.client import TmsClient, create_http_client
-from app.tms.limiter import RateLimiter
 from app.tms.sync import NdrFeed
 from app.workers.poller import NdrPoller
 from app.workers.wake import WakeSignal
@@ -20,29 +18,31 @@ logger = get_logger(__name__)
 
 
 async def run_worker(settings: Settings) -> None:
-    """Runs until cancelled."""
-    if settings.tms_api_key is None:
-        # Stay up, so the rest of the stack works without a key.
-        logger.warning("ndr_polling_off", reason="TMS_API_KEY is not set")
-        await asyncio.Event().wait()
-        return
-    api_key = settings.tms_api_key.get_secret_value()
+    """Runs until cancelled: the outbox always, NDR polling when a TMS key is set."""
     cipher = PiiCipher.from_settings(settings)
-    ref = cipher.api_key_hash(api_key)
     engine = create_engine(settings)
     redis = create_redis(settings)
+    sessions = create_session_factory(engine)
     try:
-        async with create_http_client(settings.tms_base_url) as http:
-            client = TmsClient(http, api_key, RateLimiter(redis, ref), CircuitBreaker())
-            poller = NdrPoller(
-                NdrFeed(client, redis, ref),
-                WakeSignal(redis, ref),
-                create_session_factory(engine),
-                cipher,
-                api_key,
-            )
+        async with build_runtime(settings, sessions, redis, cipher) as runtime:
+            tasks = [runtime.outbox.run()]
+            if settings.tms_api_key is None:
+                logger.warning("ndr_polling_off", reason="TMS_API_KEY is not set")
+            else:
+                api_key = settings.tms_api_key.get_secret_value()
+                ref = cipher.api_key_hash(api_key)
+                poller = NdrPoller(
+                    NdrFeed(runtime.clients.for_key(api_key), redis, ref),
+                    WakeSignal(redis, ref),
+                    sessions,
+                    cipher,
+                    api_key,
+                )
+                tasks.append(poller.run())
             logger.info("worker_started")
-            await poller.run()
+            async with asyncio.TaskGroup() as group:
+                for task in tasks:
+                    group.create_task(task)
     finally:
         await redis.aclose()
         await engine.dispose()

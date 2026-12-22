@@ -1,0 +1,358 @@
+"""The policy engine: given what the customer said, pick the next step. No I/O and no LLM.
+
+Each NDR reason has a playbook, which is just where the conversation starts:
+- not reachable: do they still want it? Then a day and a slot.
+- address issue: address line, landmark and pincode.
+- future delivery: a day and a slot.
+- refused: why? Offer another delivery, online payment or return.
+- cash not ready: online payment, or another day.
+
+From there the customer can ask for any outcome. Nothing is written until they say yes to a
+read-back of exactly what will be written.
+"""
+
+import json
+from dataclasses import asdict, dataclass, field, replace
+from datetime import date, timedelta
+from enum import StrEnum
+
+from app.agent.extraction import Extraction
+from app.agent.intents import Intent
+from app.agent.templates import Template
+from app.db.enums import Action, ConversationState, ReasonCode
+from app.tms.commands import Slot
+from app.tms.dates import MAX_DAYS_AHEAD
+
+S = ConversationState
+MAX_UNCLEAR = 3  # unclear messages in a row before a human takes over
+_WORKING = {S.OPENED, S.COLLECTING, S.CONFIRMING, S.NO_RESPONSE}
+_ACTIONS = {Intent.REATTEMPT, Intent.ADDRESS_UPDATE, Intent.PREPAID, Intent.RTO}
+
+
+class Asked(StrEnum):
+    """The question the last reply asked, so a bare answer can be read against it."""
+
+    NOTHING = "nothing"
+    WANTS_IT = "wants_it"
+    DAY_AND_SLOT = "day_and_slot"
+    DAY = "day"
+    SLOT = "slot"
+    ADDRESS = "address"
+    PINCODE = "pincode"
+    LANDMARK = "landmark"
+    CONFIRM = "confirm"
+
+
+@dataclass(frozen=True)
+class Draft:
+    """What the customer has told us so far. Stored encrypted: it can hold an address."""
+
+    action: Action | None = None
+    day: date | None = None
+    slot: Slot | None = None
+    line1: str | None = None
+    landmark: str | None = None
+    pincode: str | None = None
+    landmark_asked: bool = False
+    asked: Asked = Asked.NOTHING
+    unclear: int = 0
+
+    def to_json(self) -> str:
+        data = asdict(self)
+        data["day"] = self.day.isoformat() if self.day else None
+        return json.dumps(data, ensure_ascii=False)
+
+    @classmethod
+    def from_json(cls, text: str | None) -> "Draft":
+        if not text:
+            return cls()
+        data = json.loads(text)
+        return cls(
+            action=Action(data["action"]) if data.get("action") else None,
+            day=date.fromisoformat(data["day"]) if data.get("day") else None,
+            slot=Slot(data["slot"]) if data.get("slot") else None,
+            line1=data.get("line1"),
+            landmark=data.get("landmark"),
+            pincode=data.get("pincode"),
+            landmark_asked=bool(data.get("landmark_asked")),
+            asked=Asked(data.get("asked", Asked.NOTHING)),
+            unclear=int(data.get("unclear", 0)),
+        )
+
+
+@dataclass(frozen=True)
+class Reply:
+    template: Template
+    # Filled by the orchestrator: "days" lists the bookable days, the rest come from the draft.
+    needs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Decision:
+    state: ConversationState
+    draft: Draft
+    replies: tuple[Reply, ...] = ()
+    write: Action | None = None  # confirmed: queue this write now
+    needs_human: bool = False
+    rejected_pincode: str | None = None  # for the BAD_PINCODE and NOT_SERVICEABLE replies
+    notes: tuple[str, ...] = field(default=())  # for the timeline: what was decided and why
+
+
+@dataclass(frozen=True)
+class Turn:
+    state: ConversationState
+    reason: ReasonCode
+    draft: Draft
+    reading: Extraction
+    text: str
+    today: date
+    # The TMS's answer for the pincode in this message: None if there is none or it couldn't say.
+    pincode_serviceable: bool | None = None
+
+
+def bookable_days(today: date) -> list[date]:
+    days = (today + timedelta(days=offset) for offset in range(MAX_DAYS_AHEAD + 1))
+    return [day for day in days if day.weekday() != 6]
+
+
+def decide(turn: Turn) -> Decision:
+    state = turn.state
+    if state in (S.RESOLVED, S.RTO_CONFIRMED):
+        # The TMS can't change or cancel a write, so a change of mind goes to a human.
+        changed_mind = turn.reading.intent in _ACTIONS
+        return Decision(
+            state, turn.draft, (Reply(Template.ALREADY_DONE),), needs_human=changed_mind
+        )
+    if state is S.WRITING_BACK:
+        return Decision(state, turn.draft, (Reply(Template.WRITE_PENDING),))
+    if state not in _WORKING and state is not S.NEW:
+        return Decision(state, turn.draft)  # opted out, closed or with a human: the bot is quiet
+    return _Playbook(turn).run()
+
+
+class _Playbook:
+    def __init__(self, turn: Turn) -> None:
+        self.turn = turn
+        self.draft = replace(turn.draft, unclear=0)
+        self.reading = turn.reading
+
+    def run(self) -> Decision:
+        intent = self.reading.intent
+        asked = self.turn.draft.asked
+        if asked is Asked.CONFIRM and self.turn.state is S.CONFIRMING:
+            if intent is Intent.CONFIRM_YES and self._complete():
+                return self._write()
+            if intent is Intent.CONFIRM_NO:
+                draft = replace(self.draft, asked=Asked.NOTHING)
+                return self._say(S.COLLECTING, draft, Template.WHAT_TO_CHANGE)
+
+        if asked is Asked.LANDMARK and intent is Intent.CONFIRM_NO:
+            return self._address(self.draft)  # "no landmark": go on without one
+
+        # A reply that isn't a read-back clears any pending one, so a later "yes" can't write.
+        steered = replace(self.draft, asked=Asked.NOTHING)
+        if intent is Intent.DISCOUNT:
+            return self._say(S.COLLECTING, steered, Template.NO_DISCOUNT)
+        if intent is Intent.OFF_TOPIC:
+            return self._say(S.COLLECTING, steered, Template.OFF_TOPIC)
+        if intent is Intent.RTO:
+            return self._confirm(replace(self.draft, action=Action.RTO))
+        if intent is Intent.PREPAID:
+            return self._confirm(replace(self.draft, action=Action.PREPAID))
+
+        if self._gives_address():
+            return self._address(replace(self.draft, action=Action.ADDRESS_UPDATE))
+        if self._gives_day_or_slot() or intent is Intent.REATTEMPT:
+            if self.turn.reason is ReasonCode.ADDRESS_ISSUE and not self._address_known():
+                # The courier couldn't find them: a new day alone won't help.
+                return self._address(replace(self.draft, action=Action.ADDRESS_UPDATE))
+            return self._reattempt(replace(self.draft, action=Action.REATTEMPT))
+        if intent is Intent.CONFIRM_YES:
+            return self._yes()
+        if intent is Intent.CONFIRM_NO:
+            return self._no()
+        return self._unclear()
+
+    # Outcomes
+
+    def _reattempt(self, draft: Draft) -> Decision:
+        bad_day = False
+        if self.reading.day_offset is not None:
+            day = self.turn.today + timedelta(days=self.reading.day_offset)
+            if day in bookable_days(self.turn.today):
+                draft = replace(draft, day=day)
+            else:
+                bad_day = True
+        if self.reading.slot is not None:
+            draft = replace(draft, slot=self.reading.slot)
+        if bad_day:
+            return self._say(
+                S.COLLECTING, replace(draft, asked=Asked.DAY), Template.BAD_DAY, ("days",)
+            )
+        if draft.day is None and draft.slot is None:
+            return self._ask(draft, Asked.DAY_AND_SLOT, Template.ASK_DAY_AND_SLOT, ("days",))
+        if draft.day is None:
+            return self._ask(draft, Asked.DAY, Template.ASK_DAY, ("days", "slot"))
+        if draft.slot is None:
+            return self._ask(draft, Asked.SLOT, Template.ASK_SLOT, ("day",))
+        return self._confirm(draft)
+
+    def _address(self, draft: Draft) -> Decision:
+        reading = self.reading
+        rejected: tuple[str, Template] | None = None
+        if reading.pincode is not None:
+            if len(reading.pincode) != 6 or reading.pincode.startswith("0"):
+                rejected = (reading.pincode, Template.BAD_PINCODE)
+            elif self.turn.pincode_serviceable is False:
+                rejected = (reading.pincode, Template.NOT_SERVICEABLE)
+            else:
+                draft = replace(draft, pincode=reading.pincode)
+        if reading.address_line1:
+            draft = replace(draft, line1=reading.address_line1)
+        if reading.landmark:
+            draft = replace(draft, landmark=reading.landmark)
+        elif self.turn.draft.asked is Asked.LANDMARK and not reading.address_line1:
+            # A bare answer to "is there a landmark?" is the landmark.
+            draft = replace(draft, landmark=_bare_answer(self.turn.text))
+
+        if rejected is not None:
+            pincode, template = rejected
+            decision = self._say(
+                S.COLLECTING, replace(draft, pincode=None, asked=Asked.PINCODE), template
+            )
+            return replace(decision, rejected_pincode=pincode)
+        if draft.line1 is None:
+            return self._ask(draft, Asked.ADDRESS, Template.ASK_ADDRESS)
+        if draft.pincode is None:
+            return self._ask(draft, Asked.PINCODE, Template.ASK_PINCODE)
+        if draft.landmark is None and not draft.landmark_asked:
+            return self._ask(
+                replace(draft, landmark_asked=True), Asked.LANDMARK, Template.ASK_LANDMARK
+            )
+        return self._confirm(draft)
+
+    def _yes(self) -> Decision:
+        """A yes that isn't answering a read-back: carry on with what we were asking."""
+        draft = self.draft
+        if draft.action is Action.ADDRESS_UPDATE or (
+            draft.action is None and self.turn.reason is ReasonCode.ADDRESS_ISSUE
+        ):
+            return self._address(replace(draft, action=Action.ADDRESS_UPDATE))
+        if draft.action in (None, Action.REATTEMPT):
+            # "Do you still want it?" "Yes."
+            return self._reattempt(replace(draft, action=Action.REATTEMPT))
+        return self._confirm(draft)
+
+    def _no(self) -> Decision:
+        if self.turn.draft.asked is Asked.WANTS_IT:
+            # "Do you still want it?" "No."
+            return self._confirm(replace(self.draft, action=Action.RTO))
+        steered = replace(self.draft, asked=Asked.NOTHING)
+        return self._say(S.COLLECTING, steered, Template.SAFE_FALLBACK)
+
+    def _unclear(self) -> Decision:
+        unclear = self.turn.draft.unclear + 1
+        if unclear >= MAX_UNCLEAR:
+            return Decision(
+                S.ESCALATED,
+                replace(self.draft, unclear=unclear),
+                (Reply(Template.HANDOFF),),
+                needs_human=True,
+                notes=("unclear",),
+            )
+        draft = replace(self.draft, unclear=unclear)
+        if self.turn.draft.asked is Asked.CONFIRM and self.turn.state is S.CONFIRMING:
+            again = self._confirm(draft)  # read it back again
+            return replace(again, replies=(Reply(Template.UNCLEAR), *again.replies))
+        follow = _REASK.get(self.turn.draft.asked) or Reply(Template.SAFE_FALLBACK)
+        if follow.template is Template.SAFE_FALLBACK:
+            draft = replace(draft, asked=Asked.NOTHING)
+        return Decision(S.COLLECTING, draft, (Reply(Template.UNCLEAR), follow))
+
+    def _write(self) -> Decision:
+        draft = replace(self.draft, asked=Asked.NOTHING)
+        return Decision(S.WRITING_BACK, draft, write=draft.action, notes=("confirmed",))
+
+    # Helpers
+
+    def _confirm(self, draft: Draft) -> Decision:
+        template = _CONFIRM[draft.action] if draft.action else Template.SAFE_FALLBACK
+        needs = {
+            Action.REATTEMPT: ("day", "slot"),
+            Action.ADDRESS_UPDATE: ("line1", "landmark", "pincode"),
+            Action.PREPAID: ("amount",),
+        }.get(draft.action, ()) if draft.action else ()  # fmt: skip
+        draft = replace(draft, asked=Asked.CONFIRM)
+        return Decision(S.CONFIRMING, draft, (Reply(template, needs),), notes=("proposed",))
+
+    def _ask(
+        self, draft: Draft, asked: Asked, template: Template, needs: tuple[str, ...] = ()
+    ) -> Decision:
+        return self._say(S.COLLECTING, replace(draft, asked=asked), template, needs)
+
+    @staticmethod
+    def _say(
+        state: ConversationState, draft: Draft, template: Template, needs: tuple[str, ...] = ()
+    ) -> Decision:
+        return Decision(state, draft, (Reply(template, needs),))
+
+    def _complete(self) -> bool:
+        draft = self.draft
+        match draft.action:
+            case Action.REATTEMPT:
+                return draft.day is not None and draft.slot is not None
+            case Action.ADDRESS_UPDATE:
+                return draft.line1 is not None and draft.pincode is not None
+            case Action.PREPAID | Action.RTO:
+                return True
+            case _:
+                return False
+
+    def _gives_address(self) -> bool:
+        reading = self.reading
+        if reading.intent is Intent.ADDRESS_UPDATE:
+            return True
+        if reading.address_line1 or reading.pincode:
+            return True
+        # Bare answers to an address question: "Post Office", for "is there a landmark?"
+        asked = self.turn.draft.asked
+        return asked is Asked.LANDMARK and reading.intent is Intent.UNCLEAR
+
+    def _gives_day_or_slot(self) -> bool:
+        return self.reading.day_offset is not None or self.reading.slot is not None
+
+    def _address_known(self) -> bool:
+        return self.draft.line1 is not None and self.draft.pincode is not None
+
+
+_CONFIRM = {
+    Action.REATTEMPT: Template.CONFIRM_REATTEMPT,
+    Action.ADDRESS_UPDATE: Template.CONFIRM_ADDRESS,
+    Action.PREPAID: Template.CONFIRM_PREPAID,
+    Action.RTO: Template.CONFIRM_RTO,
+}
+_REASK = {
+    Asked.DAY_AND_SLOT: Reply(Template.ASK_DAY_AND_SLOT, ("days",)),
+    Asked.DAY: Reply(Template.ASK_DAY, ("days", "slot")),
+    Asked.SLOT: Reply(Template.ASK_SLOT, ("day",)),
+    Asked.ADDRESS: Reply(Template.ASK_ADDRESS),
+    Asked.PINCODE: Reply(Template.ASK_PINCODE),
+    Asked.LANDMARK: Reply(Template.ASK_LANDMARK),
+}
+
+# The question each opener asks.
+OPENING: dict[ReasonCode, tuple[Template, Asked]] = {
+    ReasonCode.CUSTOMER_NOT_REACHABLE: (Template.OPEN_NOT_REACHABLE, Asked.WANTS_IT),
+    ReasonCode.ADDRESS_ISSUE: (Template.OPEN_ADDRESS, Asked.ADDRESS),
+    ReasonCode.FUTURE_DELIVERY_REQUESTED: (Template.OPEN_FUTURE, Asked.DAY_AND_SLOT),
+    ReasonCode.CUSTOMER_REFUSED: (Template.OPEN_REFUSED, Asked.WANTS_IT),
+    ReasonCode.COD_NOT_READY: (Template.OPEN_COD, Asked.NOTHING),
+}
+
+
+def _bare_answer(text: str) -> str:
+    cleaned = text.strip().strip(".!").strip()
+    for prefix in ("near ", "landmark ", "landmark: ", "landmark is "):
+        if cleaned.lower().startswith(prefix):
+            cleaned = cleaned[len(prefix) :].strip()
+    return cleaned[:120]
