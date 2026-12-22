@@ -46,6 +46,7 @@ uv run --env-file .env alembic upgrade head
 | Red-team the safety layer against the live LLM | `uv run --env-file .env python scripts/verify_safety.py` (checks what reached the providers and the logs) |
 | Accuracy of the rules-only reading on the pilot samples | `uv run python scripts/check_rules.py` |
 | Extraction accuracy per language on the held-out set (add `--llm` for the live LLM) | `uv run python scripts/check_extraction.py` |
+| The chat in mobile Chrome and Safari's engine, against the app on the fake TMS (starts everything itself) | `pnpm --dir frontend exec playwright test` (first time: `pnpm --dir frontend exec playwright install chromium webkit`) |
 | Write-back on the sandbox with lost write answers: one change per shipment | `uv run --env-file .env python scripts/verify_writeback.py --conversations 30 --lose 0.5` |
 | Lint, format, types | `uv run ruff check`, `uv run ruff format`, `uv run mypy` |
 | Frontend checks | `pnpm --dir frontend lint`, `typecheck`, `test`, `build` |
@@ -86,11 +87,18 @@ Off unless `EVAL_HOOKS_ENABLED=true` (404 otherwise). Both use the same engine a
 - `POST /api/eval/conversations` with `{"awb", "tms_api_key"}` returns `{"conversation_id", "messages": [{"text"}]}`.
 - `POST /api/eval/conversations/{id}/messages` with `{"text"}` returns `{"messages": [{"text"}]}` once any write-back has finished.
 
+### Customer chat
+
+`/chat` starts a demo: pick what went wrong and the customer's language, and the app makes a fresh failed delivery on the TMS sandbox and opens its chat (needs `DEMO_CHAT_ENABLED=true` and `TMS_API_KEY`; 30 demo chats an hour per address). A chat lives at `/chat/<token>`: the token is signed, so a guessed AWB opens nothing. The page shows the bot's messages, tap-to-answer chips in the customer's language (every chip is text the rules read without an LLM), a card to confirm the read-back, and a typing indicator. It follows the conversation over Server-Sent Events and falls back to polling. Noto Sans Devanagari and Noto Sans Tamil are bundled, not loaded from Google.
+
+- `GET /api/chat/{token}?after=&lang=`, `POST /api/chat/{token}/messages`, `GET /api/chat/{token}/stream` (SSE), `POST /api/chat/demo`.
+
 ### Ops endpoints
 
 Off unless `ADMIN_TOKEN` is set (404 otherwise); send `Authorization: Bearer <ADMIN_TOKEN>`.
 
 - `GET /api/shipments/{awb}/timeline?after=0&limit=100` returns the shipment's events, oldest first. Pass `next_after` back as `after` for the next page. `shipment_id` picks one if two tenants share an AWB.
+- `GET /api/conversations/{id}/chat-link` returns the customer's chat link for a conversation.
 - `POST /api/admin/reminders/sweep` sends any due reminders now, instead of waiting up to `REMINDER_SWEEP_S` for the worker.
 
 ## Safety

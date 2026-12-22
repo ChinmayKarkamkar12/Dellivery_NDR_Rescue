@@ -176,8 +176,11 @@ class Orchestrator:
 
     # Starting
 
-    async def start_for_awb(self, awb: str, api_key: str) -> tuple[uuid.UUID, list[str]]:
-        """Read the AWB's NDR from the TMS with this key, store it, and send the opener."""
+    async def start_for_awb(
+        self, awb: str, api_key: str, language: Language | None = None
+    ) -> tuple[uuid.UUID, list[str]]:
+        """Read the AWB's NDR from the TMS with this key, store it, and send the opener.
+        `language` overrides the customer's preferred one for the opener (demo chats)."""
         async with self._sessions.begin() as session:
             account = await TmsAccountRepository(session, self._cipher).get_or_create(
                 api_key, label="Eval"
@@ -209,9 +212,9 @@ class Orchestrator:
             )
         if conversation_id is None:
             raise AwbNotFound(awb)
-        return conversation_id, await self.open(conversation_id)
+        return conversation_id, await self.open(conversation_id, language)
 
-    async def open(self, conversation_id: uuid.UUID) -> list[str]:
+    async def open(self, conversation_id: uuid.UUID, language: Language | None = None) -> list[str]:
         """Send the first message. Repeating it returns the last message instead of a new one."""
         async with self._lock.hold(conversation_id), self._sessions.begin() as session:
             ctx = await self._load(session, conversation_id)
@@ -230,7 +233,7 @@ class Orchestrator:
                     conversation_id,
                 )
                 return []
-            conversation.language = ctx.shipment.preferred_language or DEFAULT_LANGUAGE
+            conversation.language = language or ctx.shipment.preferred_language or DEFAULT_LANGUAGE
             conversation.state = transition(conversation.state, ConversationState.OPENED)
             conversation.last_activity_at = self._now()
             template, asked = OPENING[ctx.ndr.reason_code]

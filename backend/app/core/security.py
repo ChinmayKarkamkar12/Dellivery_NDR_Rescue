@@ -1,8 +1,11 @@
 """Encryption and lookup hashes for personal data and API keys."""
 
+import base64
+import binascii
 import hashlib
 import hmac
 import re
+import uuid
 
 from cryptography.fernet import Fernet
 
@@ -47,3 +50,47 @@ class PiiCipher:
         # Keyed, because a plain SHA-256 of a 10-digit number can be reversed by trying them all.
         message = f"{purpose}:{value}".encode()
         return hmac.new(self._hash_key, message, hashlib.sha256).hexdigest()
+
+
+class ChatLinks:
+    """Unguessable chat links. AWBs are guessable, so a chat is opened only by a signed token
+    for its conversation id. Signed with the PII hash key, under its own purpose."""
+
+    _PURPOSE = b"chat-link:v1:"
+
+    def __init__(self, key: str) -> None:
+        self._key = key.encode()
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "ChatLinks":
+        return cls(settings.pii_hash_key.get_secret_value())
+
+    def token(self, conversation_id: uuid.UUID) -> str:
+        return f"{_b64(conversation_id.bytes)}.{_b64(self._sign(conversation_id))}"
+
+    def conversation(self, token: str) -> uuid.UUID | None:
+        """The conversation this token opens, or None for anything forged or malformed."""
+        head, _, signature = token.partition(".")
+        try:
+            conversation_id = uuid.UUID(bytes=_unb64(head))
+            given = _unb64(signature)
+        except (ValueError, binascii.Error):
+            return None
+        if not hmac.compare_digest(given, self._sign(conversation_id)):
+            return None
+        return conversation_id
+
+    def _sign(self, conversation_id: uuid.UUID) -> bytes:
+        return hmac.new(self._key, self._PURPOSE + conversation_id.bytes, hashlib.sha256).digest()[
+            :16
+        ]
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _unb64(text: str) -> bytes:
+    if not text or len(text) > 64:
+        raise ValueError("bad token part")
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))

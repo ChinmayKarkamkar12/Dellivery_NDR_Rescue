@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # same again. 2 hours in production; set 60 for a demo.
     reminder_delay_s: int = Field(default=7200, ge=10)
     reminder_sweep_s: float = Field(default=15.0, gt=0)
+    # "Try a demo chat": makes a fresh NDR on the TMS sandbox with TMS_API_KEY. Sandbox only.
+    demo_chat_enabled: bool = False
     readiness_timeout_s: float = Field(default=2.0, gt=0, le=10)
 
     # LLM. Keys are comma-separated; with none at all, every turn uses the rules-only replies.

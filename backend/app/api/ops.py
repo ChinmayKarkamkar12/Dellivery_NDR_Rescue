@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.security import ChatLinks
 from app.db.enums import TimelineEventType
 from app.db.repositories import ShipmentRepository, TimelineRepository
 from app.workers.reminders import ReminderSweeper
@@ -87,6 +88,17 @@ async def shipment_timeline(
         events=events,
         next_after=events[-1].id if len(rows) > limit else None,
     )
+
+
+class ChatLink(BaseModel):
+    path: str
+
+
+@router.get("/conversations/{conversation_id}/chat-link", response_model=ChatLink)
+async def chat_link(conversation_id: uuid.UUID, request: Request) -> ChatLink:
+    """The customer's chat page for this conversation (the link the customer would get)."""
+    links: ChatLinks = request.app.state.links
+    return ChatLink(path=f"/chat/{links.token(conversation_id)}")
 
 
 @router.post("/admin/reminders/sweep", response_model=Swept)

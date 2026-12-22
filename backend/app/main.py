@@ -8,13 +8,13 @@ import httpx
 from fastapi import FastAPI
 
 from app.agent.runtime import build_runtime
+from app.api import chat, health, ops, webhooks
 from app.api import eval as eval_hooks
-from app.api import health, ops, webhooks
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import create_redis
-from app.core.security import PiiCipher
+from app.core.security import ChatLinks, PiiCipher
 from app.core.settings import Environment, Settings, get_settings
 
 
@@ -45,6 +45,7 @@ def create_app(
             ) as runtime:
                 app.state.orchestrator = runtime.orchestrator
                 app.state.reminders = runtime.reminders
+                app.state.chat = runtime.chat
                 yield
         finally:
             await app.state.redis.aclose()
@@ -58,9 +59,11 @@ def create_app(
     )
     app.state.settings = settings
     app.state.cipher = PiiCipher.from_settings(settings)
+    app.state.links = ChatLinks.from_settings(settings)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(health.router)
     app.include_router(webhooks.router)
+    app.include_router(chat.router)
     if settings.eval_hooks_enabled:
         app.include_router(eval_hooks.router)
     if settings.admin_token is not None:

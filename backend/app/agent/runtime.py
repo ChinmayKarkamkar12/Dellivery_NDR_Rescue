@@ -9,6 +9,7 @@ import httpx
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agent.chat import ChatService
 from app.agent.extraction import Extractor
 from app.agent.orchestrator import Orchestrator, OrchestratorConfig
 from app.core.security import PiiCipher
@@ -26,6 +27,7 @@ class Runtime:
     outbox: OutboxProcessor
     clients: TmsClients
     reminders: ReminderSweeper
+    chat: ChatService
 
 
 @asynccontextmanager
@@ -57,4 +59,10 @@ async def build_runtime(
         reminders = ReminderSweeper(
             sessions, orchestrator, interval_s=settings.reminder_sweep_s, now=now
         )
-        yield Runtime(orchestrator, outbox, clients, reminders)
+        demo_key = (
+            settings.tms_api_key.get_secret_value()
+            if settings.demo_chat_enabled and settings.tms_api_key is not None
+            else None
+        )
+        chat = ChatService(sessions, cipher, orchestrator, clients, demo_key, now=now)
+        yield Runtime(orchestrator, outbox, clients, reminders, chat)

@@ -183,7 +183,10 @@ class FakeTms:
         @app.post("/v1/sandbox/ndr")
         async def create_ndr(body: dict[str, Any]) -> dict[str, Any]:
             ndr = ndr_event(len(self.ndrs) + 1, reason_code=body["reason_code"])
-            self.ndrs.append(ndr.model_dump(mode="json"))
+            payload = ndr.model_dump(mode="json")
+            # The sandbox sets the customer's language from the request.
+            payload["customer"]["preferred_language"] = body.get("language")
+            self.ndrs.append(payload)
             self._add_shipment(self.ndrs[-1])
             return self.ndrs[-1]
 

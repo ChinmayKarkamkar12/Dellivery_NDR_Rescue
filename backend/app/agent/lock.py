@@ -25,9 +25,17 @@ class ConversationLock:
         self._hold_ms = int(hold_s * 1000)
         self._wait_s = wait_s
 
+    async def is_held(self, conversation_id: uuid.UUID) -> bool:
+        """A turn is running: the chat page shows the agent typing."""
+        return bool(await self._redis.exists(self._key(conversation_id)))
+
+    @staticmethod
+    def _key(conversation_id: uuid.UUID) -> str:
+        return f"lock:conversation:{conversation_id}"
+
     @asynccontextmanager
     async def hold(self, conversation_id: uuid.UUID) -> AsyncIterator[None]:
-        key = f"lock:conversation:{conversation_id}"
+        key = self._key(conversation_id)
         token = uuid.uuid4().hex
         deadline = time.monotonic() + self._wait_s
         delay = 0.02

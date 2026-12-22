@@ -405,6 +405,14 @@ class LlmCallRepository:
         )
 
 
+@dataclass(frozen=True)
+class StoredMessage:
+    id: int
+    sender: Sender
+    text: str
+    at: datetime
+
+
 class MessageRepository:
     def __init__(self, session: AsyncSession, cipher: PiiCipher) -> None:
         self._session = session
@@ -434,6 +442,21 @@ class MessageRepository:
         self._session.add(message)
         await self._session.flush()
         return message.id
+
+    async def since(
+        self, conversation_id: uuid.UUID, after_id: int = 0, limit: int = 200
+    ) -> list[StoredMessage]:
+        """Oldest first, decrypted: only for the customer's own chat and the console."""
+        rows = await self._session.execute(
+            select(Message.id, Message.sender, Message.text_encrypted, Message.created_at)
+            .where(Message.conversation_id == conversation_id, Message.id > after_id)
+            .order_by(Message.id)
+            .limit(limit)
+        )
+        return [
+            StoredMessage(id, sender, self._cipher.decrypt(text), at)
+            for id, sender, text, at in rows.all()
+        ]
 
     async def last_outbound(self, conversation_id: uuid.UUID) -> str | None:
         encrypted = await self._session.scalar(

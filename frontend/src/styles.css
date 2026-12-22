@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+/* Design tokens: see the design notes. Teal for trust, saffron for attention. */
+@theme {
+  --color-primary: #0f766e;
+  --color-primary-strong: #115e59;
+  --color-primary-soft: #ccfbf1;
+  --color-accent: #f59e0b;
+  --color-rescued: #16a34a;
+  --color-progress: #d97706;
+  --color-danger: #dc2626;
+  --color-quiet: #64748b;
+  --font-sans: "Inter Variable", "Noto Sans Devanagari", "Noto Sans Tamil", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius-card: 12px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-slate-100 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+  font-size: 16px;
+}
+
+/* Indic scripts need more line height than Latin to keep matras and vowel signs clear. */
+:lang(hi),
+:lang(ta) {
+  line-height: 1.6;
+}
+
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.bubble-in {
+  animation: bubble-in 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble-in {
+    animation: none;
+  }
+}
