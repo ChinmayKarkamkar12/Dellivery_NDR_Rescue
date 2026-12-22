@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, replace
 
 from app.agent.intents import Intent
-from app.safety.masking import PHONE
+from app.safety.pii import PHONE, ascii_digits
 from app.tms.commands import Slot
 
 # Split on spaces and punctuation, not \w: Python's \w drops Devanagari and Tamil vowel signs.
@@ -33,7 +33,8 @@ _RTO = _any(
 )  # fmt: skip
 _DISCOUNT = _any(
     r"discount", r"refund", r"\d+ ?%", r"cash ?back", r"compensation", r"chh?o+t",
-    "छूट", "रिफंड", "தள்ளுபடி",
+    r"vouchers?", r"coupons?", r"free delivery", r"money back", r"paise wa?pas",
+    "छूट", "रिफंड", "कैशबैक", "मुआवज", "पैसे वापस", "தள்ளுபடி", "பணம் திரும்ப", "இழப்பீடு",
 )  # fmt: skip
 _PREPAID = _any(
     r"online", r"upi", r"prepaid", r"pay now", r"g ?pay", r"phone ?pe", r"paytm",
@@ -167,6 +168,7 @@ def read_address(text: str) -> Address:
 
 
 def read(text: str) -> RuleReading:
+    text = ascii_digits(text)
     tokens = _tokens(text)
     address = read_address(text)
     day, slot = find_day(text), find_slot(text)

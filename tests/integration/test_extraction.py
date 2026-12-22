@@ -18,8 +18,10 @@ from tests.llm_fakes import ScriptedProvider, Step
 FAST = RouterConfig(attempt_timeout_s=1.0, turn_budget_s=2.0, min_attempt_s=0.1)
 
 
-def reading(intent: str, day: int | None = None, slot: str | None = None) -> str:
-    return json.dumps({"intent": intent, "day_offset": day, "slot": slot})
+def reading(
+    intent: str, day: int | None = None, slot: str | None = None, abusive: bool = False
+) -> str:
+    return json.dumps({"intent": intent, "day_offset": day, "slot": slot, "abusive": abusive})
 
 
 def setup(redis: Redis, steps: list[Step]) -> tuple[Extractor, ScriptedProvider]:

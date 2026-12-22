@@ -7,6 +7,7 @@ import structlog
 from structlog.types import Processor
 
 from app.core.settings import LogLevel
+from app.safety.log_filter import redact_pii
 
 
 def configure_logging(level: LogLevel) -> None:
@@ -16,6 +17,7 @@ def configure_logging(level: LogLevel) -> None:
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.format_exc_info,
+        redact_pii,  # last, so it also sees the formatted exception
     ]
     structlog.configure(
         processors=[*shared, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],
