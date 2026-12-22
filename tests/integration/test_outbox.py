@@ -21,7 +21,7 @@ from app.tms.commands import Command, Reattempt, ReturnToOrigin, Slot, idempoten
 from app.tms.registry import TmsClients
 from app.workers.outbox import OutboxConfig, OutboxProcessor
 from tests.factories import ndr_event
-from tests.fake_tms import FakeTms, Fault, FaultyTransport, script
+from tests.fake_tms import FakeTms, Fault, FaultyTransport, on_writes
 from tests.integration.test_eval_hooks import NOW
 
 TOMORROW = date(2026, 12, 23)
@@ -43,9 +43,10 @@ async def make(
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     clients: list[httpx.AsyncClient] = []
 
-    def build(*faults: Fault) -> Setup:
-        tms = FakeTms(0, now=lambda: NOW)
-        transport = FaultyTransport(tms.app, script(*faults))
+    def build(*faults: Fault, dedupe: bool = True) -> Setup:
+        """`faults` hit the TMS writes in order; reads always work."""
+        tms = FakeTms(0, now=lambda: NOW, dedupe=dedupe)
+        transport = FaultyTransport(tms.app, on_writes(*faults))
         http = create_http_client("http://tms", transport)
         clients.append(http)
         registry = TmsClients(http, redis, cipher, sessions, now=lambda: NOW)
@@ -99,8 +100,11 @@ async def state_of(
                 select(OutboxEntry).where(OutboxEntry.conversation_id == conversation_id)
             )
         ).one()
+        # The shipment's timeline, as the console shows it: TMS calls are filed by shipment.
         events = await session.scalars(
-            select(TimelineEvent.type).where(TimelineEvent.conversation_id == conversation_id)
+            select(TimelineEvent.type)
+            .where(TimelineEvent.shipment_id == conversation.shipment_id)
+            .order_by(TimelineEvent.id)
         )
         return conversation.state, conversation.needs_human, entry.status, list(events)
 
@@ -122,13 +126,20 @@ async def test_a_clean_write_resolves_the_conversation(make: Callable[..., Setup
 async def test_a_write_whose_answer_was_lost_is_not_sent_twice(
     make: Callable[..., Setup], cipher: PiiCipher, fault: Fault
 ) -> None:
-    # The first request is the write; it lands, but we never hear back.
-    setup = make(fault)
+    # The write lands, but we never hear back. With the TMS's own dedupe off, a resend would
+    # book a second time, so only our read-back can keep this at one.
+    setup = make(fault, dedupe=False)
     conversation_id = await queue(setup, cipher, Reattempt(date=TOMORROW, slot=Slot.EVENING))
     assert await setup.processor.drain(conversation_id, budget_s=15)
-    state, _, status, _ = await state_of(setup, conversation_id)
+    state, _, status, events = await state_of(setup, conversation_id)
     assert (state, status) == (ConversationState.RESOLVED, OutboxStatus.DONE)
     assert len(setup.tms.writes) == 1  # read back, found it, did not resend
+    posts = [path for method, path, _ in setup.transport.requests if method == "POST"]
+    assert len(posts) == 1
+    # Every call and the reconcile are on the timeline.
+    assert TimelineEventType.TMS_CALL in events
+    assert TimelineEventType.TMS_RECONCILED in events
+    assert events[-1] is TimelineEventType.OUTCOME_CONFIRMED
 
 
 async def test_a_refused_write_goes_to_a_human(make: Callable[..., Setup],
@@ -180,3 +191,63 @@ async def test_a_claimed_row_is_not_taken_by_a_second_sender(
     claimed = await setup.processor._claim(conversation_id)
     assert claimed is not None
     assert await setup.processor._claim(conversation_id) is None  # leased to the first
+
+
+@pytest.mark.parametrize(
+    ("status", "why"),
+    [("RTO_CONFIRMED", "shipment_closed:RTO_CONFIRMED"), ("DELIVERED", "shipment_closed:DELIVERED"),
+     ("REATTEMPT_SCHEDULED", "already_booked")],
+)  # fmt: skip
+async def test_a_reattempt_is_never_written_to_a_closed_or_booked_shipment(
+    make: Callable[..., Setup], cipher: PiiCipher, status: str, why: str
+) -> None:
+    # The TMS itself would accept these, and book the courier twice or after a return.
+    setup = make()
+    conversation_id = await queue(setup, cipher, Reattempt(date=TOMORROW, slot=Slot.MORNING))
+    setup.tms.shipments[setup.tms.ndrs[-1]["awb"]]["status"] = status
+    assert await setup.processor.drain(conversation_id, budget_s=10)
+    state, needs_human, outbox, _ = await state_of(setup, conversation_id)
+    assert (state, needs_human, outbox) == (
+        ConversationState.ESCALATED, True, OutboxStatus.CANCELLED
+    )  # fmt: skip
+    assert setup.tms.writes == []
+    async with setup.sessions() as session:
+        detail = await session.scalar(
+            select(TimelineEvent.data["detail"].astext).where(
+                TimelineEvent.conversation_id == conversation_id,
+                TimelineEvent.type == TimelineEventType.CLOSED,
+            )
+        )
+    assert detail == why
+
+
+async def test_a_return_that_already_happened_is_done_without_a_write(
+    make: Callable[..., Setup], cipher: PiiCipher
+) -> None:
+    setup = make()
+    conversation_id = await queue(setup, cipher, ReturnToOrigin(reason="test"))
+    setup.tms.shipments[setup.tms.ndrs[-1]["awb"]]["status"] = "RTO_CONFIRMED"
+    assert await setup.processor.drain(conversation_id, budget_s=10)
+    state, _, outbox, _ = await state_of(setup, conversation_id)
+    assert (state, outbox) == (ConversationState.RTO_CONFIRMED, OutboxStatus.DONE)
+    assert setup.tms.writes == []
+
+
+async def test_dead_letters_are_listed_for_the_console(
+    make: Callable[..., Setup], cipher: PiiCipher
+) -> None:
+    setup = make(*[Fault.ERROR_BEFORE] * 10)
+    setup.processor = OutboxProcessor(
+        setup.sessions, cipher, setup.processor._clients,
+        OutboxConfig(retry_base_s=0, max_attempts=2),
+    )  # fmt: skip
+    conversation_id = await queue(setup, cipher, Reattempt(date=TOMORROW, slot=Slot.MORNING))
+    await setup.processor.drain(conversation_id, budget_s=20)
+    _, needs_human, outbox, _ = await state_of(setup, conversation_id)
+    assert (outbox, needs_human) == (OutboxStatus.DEAD, True)
+    async with setup.sessions() as session:
+        dead = await OutboxRepository(session, cipher).dead_letters(limit=500)
+    mine = [letter for letter in dead if letter.conversation_id == conversation_id]
+    assert len(mine) == 1
+    assert (mine[0].action.value, mine[0].attempts) == ("reattempt", 2)
+    assert mine[0].reason and mine[0].at is not None

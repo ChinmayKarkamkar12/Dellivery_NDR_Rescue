@@ -17,6 +17,7 @@ from app.db.enums import (
     ConversationState,
     Direction,
     Language,
+    OutboxStatus,
     ReasonCode,
     Sender,
     TimelineEventType,
@@ -264,6 +265,16 @@ class ConversationRepository:
         return [ConversationSummary(*row) for row in rows]
 
 
+@dataclass(frozen=True)
+class DeadLetter:
+    outbox_id: int
+    conversation_id: uuid.UUID
+    action: Action
+    attempts: int
+    reason: str | None
+    at: datetime | None
+
+
 class OutboxRepository:
     def __init__(self, session: AsyncSession, cipher: PiiCipher) -> None:
         self._session = session
@@ -297,6 +308,31 @@ class OutboxRepository:
             .returning(OutboxEntry.id)
         )
         return inserted.scalar_one_or_none() is not None
+
+    async def last_status(self, conversation_id: uuid.UUID) -> OutboxStatus | None:
+        return await self._session.scalar(
+            select(OutboxEntry.status)
+            .where(OutboxEntry.conversation_id == conversation_id)
+            .order_by(OutboxEntry.id.desc())
+            .limit(1)
+        )
+
+    async def dead_letters(self, limit: int = 50) -> Sequence[DeadLetter]:
+        """Writes that were given up on, newest first: for the console's alert list."""
+        rows = await self._session.execute(
+            select(
+                OutboxEntry.id,
+                OutboxEntry.conversation_id,
+                OutboxEntry.action,
+                OutboxEntry.attempts,
+                OutboxEntry.last_error,
+                OutboxEntry.completed_at,
+            )
+            .where(OutboxEntry.status == OutboxStatus.DEAD)
+            .order_by(OutboxEntry.completed_at.desc(), OutboxEntry.id.desc())
+            .limit(limit)
+        )
+        return [DeadLetter(*row) for row in rows.all()]
 
 
 class TimelineRepository:

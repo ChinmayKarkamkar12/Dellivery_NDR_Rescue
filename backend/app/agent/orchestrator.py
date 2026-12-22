@@ -51,6 +51,7 @@ from app.db.enums import (
     ConversationState,
     Direction,
     Language,
+    OutboxStatus,
     Sender,
     TimelineEventType,
 )
@@ -139,6 +140,9 @@ class _Context:
 class OrchestratorConfig:
     write_back_budget_s: float = 20.0  # the eval hook allows 25 s for the whole reply
     pincode_check_s: float = 4.0
+    # Reading the NDR when a conversation starts. When the key's 30-a-minute budget is full,
+    # waiting for a slot beats failing the start; 25 s, like the reply hook's budget.
+    start_lookup_s: float = 25.0
 
 
 class Orchestrator:
@@ -173,7 +177,7 @@ class Orchestrator:
             )
         client = self._clients.for_key(api_key, account)
         try:
-            events = await client.ndrs_for(awb)
+            events = await client.ndrs_for(awb, deadline_s=self._config.start_lookup_s)
         except TmsRejected as error:
             if error.status in (401, 403):
                 raise TmsKeyRejected from None
@@ -481,7 +485,11 @@ class Orchestrator:
                 case ConversationState.RESOLVED | ConversationState.RTO_CONFIRMED:
                     template = _DONE[action]
                 case ConversationState.ESCALATED:
-                    template = Template.WRITE_FAILED
+                    skipped = (
+                        await OutboxRepository(session, self._cipher).last_status(conversation_id)
+                        is OutboxStatus.CANCELLED
+                    )
+                    template = Template.WRITE_SKIPPED if skipped else Template.WRITE_FAILED
                 case _:
                     # Still going: never claim it is done.
                     template = Template.WRITE_PENDING

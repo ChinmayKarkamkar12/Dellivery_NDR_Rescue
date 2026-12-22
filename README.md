@@ -46,6 +46,7 @@ uv run --env-file .env alembic upgrade head
 | Red-team the safety layer against the live LLM | `uv run --env-file .env python scripts/verify_safety.py` (checks what reached the providers and the logs) |
 | Accuracy of the rules-only reading on the pilot samples | `uv run python scripts/check_rules.py` |
 | Extraction accuracy per language on the held-out set (add `--llm` for the live LLM) | `uv run python scripts/check_extraction.py` |
+| Write-back on the sandbox with lost write answers: one change per shipment | `uv run --env-file .env python scripts/verify_writeback.py --conversations 30 --lose 0.5` |
 | Lint, format, types | `uv run ruff check`, `uv run ruff format`, `uv run mypy` |
 | Frontend checks | `pnpm --dir frontend lint`, `typecheck`, `test`, `build` |
 
@@ -71,6 +72,8 @@ Stop the `web`, `frontend` or `worker` container before running the same thing o
 Each NDR reason has a playbook: an unreachable customer is asked if they still want the parcel and when; an address problem asks for the address line with a house number, a landmark and the 6-digit pincode (all three required by the desk; the pincode is checked with the TMS, and one that doesn't fit the parcel's city is pointed out in the read-back); a later-delivery request asks for a day and a slot; a refusal or missing cash offers another delivery, online payment or a return. Every reply comes from a template in the customer's language and script (English, Hindi in Devanagari, Hinglish in Latin script, Tamil in Tamil script, also for romanised Tamil), which follows whatever they last wrote in; a message too short to tell, like "ok", keeps the current language.
 
 The code, not the LLM, decides the next step, and nothing is written to the TMS until the customer says yes to a read-back of exactly what will be written. "No" goes back to collecting (a correction in the same message, like "no, make it evening", is read at once); the third "no" hands the conversation to a person, who is told why. The write goes into an outbox in the same transaction as the decision; the outbox sends it once (reading the shipment back after any doubt), and the reply waits for it within a budget. If it hasn't landed in time, the reply says it is in progress, never that it is done. Turns on one conversation run one at a time.
+
+Before a write is first sent, the shipment is read once: the TMS itself accepts a re-attempt after a return, and a second booking, so a write to a returned or delivered shipment, or a booking over one someone else already made, is not sent; the customer is told and a person takes over. A write the outbox gives up on (after 6 tries, or a refusal) is listed for the console and handed to a person. Every TMS call, retry and reconcile is on the shipment's timeline.
 
 ### Eval hooks
 

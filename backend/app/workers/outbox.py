@@ -6,6 +6,10 @@ with maybe_sent=True, so the client reads the shipment back before writing again
 
 The background worker drains every due row. The chat turn drains only its own conversation, so
 it can answer "done" when the write lands within its budget.
+
+Before a row's first send, the shipment is read once: the TMS accepts a re-attempt even after
+an RTO, so writing to a closed shipment (returned, delivered) or booking over a re-attempt that
+someone else already booked is refused here. Such a row is cancelled and a person takes over.
 """
 
 import asyncio
@@ -52,6 +56,9 @@ _COMMANDS: dict[Action, type[Command]] = {
     Action.RTO: ReturnToOrigin,
     Action.OPT_OUT: OptOutCustomer,
 }
+# Statuses after which nothing about delivery can change. The sandbox shows RTO_CONFIRMED; the
+# rest are what a production TMS would add.
+_CLOSED = ("RTO", "DELIVERED", "CANCELLED", "LOST")
 # Where a conversation goes when its write lands.
 _DONE_STATE = {
     Action.REATTEMPT: ConversationState.RESOLVED,
@@ -137,6 +144,15 @@ class OutboxProcessor:
         command = command_for(claimed.action, claimed.payload)
         try:
             client = await self._clients.for_account(claimed.tms_account_id)
+            if not claimed.maybe_sent and claimed.action is not Action.OPT_OUT:
+                shipment = await client.shipment(claimed.awb, deadline_s=deadline)
+                verdict = _precheck(claimed.action, shipment)
+                if verdict == "already_applied":
+                    await self._finish(claimed, verdict)
+                    return True
+                if verdict is not None:
+                    await self._skip(claimed, verdict)
+                    return True
             result = await client.write(
                 claimed.awb,
                 command,
@@ -227,6 +243,26 @@ class OutboxProcessor:
             )
         logger.info("outbox_done", outbox_id=claimed.id, action=claimed.action.value, result=result)
 
+    async def _skip(self, claimed: _Claimed, reason: str) -> None:
+        """Never sent: the shipment can't take this write. A person tells the customer more."""
+        async with self._sessions.begin() as session:
+            entry = await session.get_one(OutboxEntry, claimed.id, with_for_update=True)
+            entry.status = OutboxStatus.CANCELLED
+            entry.last_error = reason
+            entry.completed_at = func.now()
+            conversation, shipment_id = await self._conversation(session, claimed)
+            conversation.needs_human = True
+            if conversation.state is ConversationState.WRITING_BACK:
+                conversation.state = ConversationState.ESCALATED
+            await TimelineRepository(session).append(
+                shipment_id,
+                TimelineEventType.CLOSED,
+                {"reason": "write_skipped", "action": claimed.action.value, "detail": reason},
+                conversation.id,
+            )
+        logger.warning("outbox_skipped", outbox_id=claimed.id, action=claimed.action.value,
+                       why=reason)  # fmt: skip
+
     async def _retry_later(self, claimed: _Claimed, error: Exception, maybe_sent: bool) -> None:
         if claimed.attempts >= self._config.max_attempts:
             await self._give_up(claimed, type(error).__name__)
@@ -285,3 +321,16 @@ class OutboxProcessor:
             Conversation, claimed.conversation_id, with_for_update=True
         )
         return conversation, conversation.shipment_id
+
+
+def _precheck(action: Action, shipment: dict[str, Any]) -> str | None:
+    """None: go ahead. Otherwise why not, or "already_applied" when there is nothing to do."""
+    status = str(shipment.get("status") or "").upper()
+    if action is Action.RTO and status.startswith("RTO"):
+        return "already_applied"
+    if status.startswith(_CLOSED):
+        return f"shipment_closed:{status}"
+    if action is Action.REATTEMPT and status == "REATTEMPT_SCHEDULED":
+        # Booked by someone else (ours would make this row maybe_sent): never book twice.
+        return "already_booked"
+    return None

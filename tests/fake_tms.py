@@ -5,6 +5,7 @@ Run it over real HTTP, with PYTHONPATH=backend set:
     uv run uvicorn tests.fake_tms:app --app-dir . --port 8900
 """
 
+import asyncio
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -198,6 +199,7 @@ class Fault(StrEnum):
     NO_CONNECTION = "could not connect"
     RATE_LIMITED = "429"
     REFUSED = "409"
+    SLOW = "slow, then applied"  # gives a test time to kill the sender mid-write
 
 
 class FaultyTransport(httpx.AsyncBaseTransport):
@@ -222,6 +224,8 @@ class FaultyTransport(httpx.AsyncBaseTransport):
                 return httpx.Response(429, headers={"Retry-After": "0"}, request=request)
             case Fault.REFUSED:
                 return httpx.Response(409, request=request)
+        if fault is Fault.SLOW:
+            await asyncio.sleep(0.05)
         response = await self._inner.handle_async_request(request)
         if fault is Fault.LOST_RESPONSE:
             raise httpx.ReadTimeout("lost", request=request)
@@ -234,6 +238,12 @@ def script(*faults: Fault) -> Callable[[httpx.Request], Fault]:
     """These faults in order, then none."""
     remaining = iter(faults)
     return lambda _request: next(remaining, Fault.NONE)
+
+
+def on_writes(*faults: Fault) -> Callable[[httpx.Request], Fault]:
+    """These faults on the writes (POSTs) in order; reads always work."""
+    remaining = iter(faults)
+    return lambda request: next(remaining, Fault.NONE) if request.method == "POST" else Fault.NONE
 
 
 app = FakeTms(2000, rate_limit=30).app

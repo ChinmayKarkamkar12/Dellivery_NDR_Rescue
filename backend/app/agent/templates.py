@@ -51,6 +51,7 @@ class Template(StrEnum):
     DONE_RTO = "done_rto"
     WRITE_PENDING = "write_pending"
     WRITE_FAILED = "write_failed"
+    WRITE_SKIPPED = "write_skipped"  # the shipment was already returned or rebooked
     ALREADY_DONE = "already_done"
     # Steering
     NO_DISCOUNT = "no_discount"
@@ -251,6 +252,12 @@ TEMPLATES: dict[Template, dict[Language, str]] = {
         HI: "माफ़ कीजिए, मैं कूरियर सिस्टम अपडेट नहीं कर पाया। हमारी डिलीवरी सहायता टीम आपसे संपर्क करके इसे पूरा करेगी।",  # noqa: E501
         HG: "Sorry, main courier system update nahi kar paya. Humari delivery support team aapse contact karke ise poora karegi.",  # noqa: E501
         TA: "மன்னிக்கவும், கூரியர் அமைப்பைப் புதுப்பிக்க முடியவில்லை. எங்கள் டெலிவரி உதவிக் குழு உங்களைத் தொடர்புகொண்டு இதை முடிக்கும்.",  # noqa: E501
+    },
+    Template.WRITE_SKIPPED: {
+        EN: "Sorry, this order has already been returned or rescheduled in the courier system, so I can't change it here. Our delivery support team will contact you.",  # noqa: E501
+        HI: "माफ़ कीजिए, यह ऑर्डर कूरियर सिस्टम में पहले ही वापस भेजा जा चुका है या उसका समय बदला जा चुका है, इसलिए मैं इसे यहाँ नहीं बदल सकता। हमारी डिलीवरी सहायता टीम आपसे संपर्क करेगी।",  # noqa: E501
+        HG: "Maaf kijiye, yeh order courier system mein pehle hi return ho chuka hai ya iska time badla ja chuka hai, isliye main ise yahan nahi badal sakta. Humari delivery support team aapse contact karegi.",  # noqa: E501
+        TA: "மன்னிக்கவும், இந்த ஆர்டர் கூரியர் அமைப்பில் ஏற்கனவே திருப்பி அனுப்பப்பட்டுவிட்டது அல்லது நேரம் மாற்றப்பட்டுவிட்டது, அதனால் இங்கே மாற்ற முடியாது. எங்கள் டெலிவரி உதவிக் குழு உங்களைத் தொடர்புகொள்ளும்.",  # noqa: E501
     },
     Template.ALREADY_DONE: {
         EN: "This delivery has already been updated. If you need anything else, our delivery support team will help you.",  # noqa: E501
