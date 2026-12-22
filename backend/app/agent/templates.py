@@ -58,6 +58,7 @@ class Template(StrEnum):
     OFF_TOPIC = "off_topic"
     UNCLEAR = "unclear"
     HANDOFF = "handoff"
+    REMINDER = "reminder"  # the one nudge after silence
 
 
 TEMPLATES: dict[Template, dict[Language, str]] = {
@@ -288,6 +289,12 @@ TEMPLATES: dict[Template, dict[Language, str]] = {
         HI: "मैं इसे हमारी डिलीवरी सहायता टीम को दे रहा हूँ, वे जल्द ही आपसे संपर्क करेंगे।",
         HG: "Main ise humari delivery support team ko de raha hoon, woh jaldi aapse contact karenge.",  # noqa: E501
         TA: "இதை எங்கள் டெலிவரி உதவிக் குழுவிடம் ஒப்படைக்கிறேன், அவர்கள் விரைவில் உங்களைத் தொடர்புகொள்வார்கள்.",
+    },
+    Template.REMINDER: {
+        EN: "Hi, just checking in about your {brand} order. Reply here when you can and I'll sort out the delivery for you.",  # noqa: E501
+        HI: "नमस्ते, आपके {brand} ऑर्डर के बारे में याद दिला रहे हैं। जब समय मिले, यहाँ जवाब दें, मैं आपकी डिलीवरी तय कर दूँगा।",  # noqa: E501
+        HG: "Hi, aapke {brand} order ke baare mein yaad dila rahe hain. Jab time mile, yahan reply karein, main aapki delivery set kar dunga.",  # noqa: E501
+        TA: "வணக்கம், உங்கள் {brand} ஆர்டர் பற்றி நினைவூட்டுகிறோம். நேரம் கிடைக்கும்போது இங்கே பதில் அனுப்புங்கள், உங்கள் டெலிவரியை நான் ஏற்பாடு செய்கிறேன்.",  # noqa: E501
     },
 }
 

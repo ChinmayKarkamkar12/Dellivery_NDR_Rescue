@@ -13,7 +13,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from redis.asyncio import Redis
@@ -83,6 +83,11 @@ from app.workers.outbox import OutboxProcessor
 
 logger = get_logger(__name__)
 
+# The bot has asked something and waits for the customer: silence here earns a reminder.
+_AWAITING_CUSTOMER = frozenset(
+    {ConversationState.OPENED, ConversationState.COLLECTING, ConversationState.CONFIRMING}
+)
+
 NO_LANDMARK = "-"
 RTO_REASON = "Customer does not want the order (confirmed in chat)"
 _DONE = {
@@ -143,6 +148,8 @@ class OrchestratorConfig:
     # Reading the NDR when a conversation starts. When the key's 30-a-minute budget is full,
     # waiting for a slot beats failing the start; 25 s, like the reply hook's budget.
     start_lookup_s: float = 25.0
+    # A silent customer gets one reminder after this, then becomes NO_RESPONSE after it again.
+    reminder_delay_s: float = 7200.0
 
 
 class Orchestrator:
@@ -266,7 +273,8 @@ class Orchestrator:
             if detected is not None:
                 conversation.language = detected
             conversation.last_activity_at = self._now()
-            await MessageRepository(session, self._cipher).add(
+            conversation.reminder_due_at = None  # they answered; our reply sets the next one
+            message_id = await MessageRepository(session, self._cipher).add(
                 conversation_id,
                 Direction.IN,
                 Sender.CUSTOMER,
@@ -274,6 +282,13 @@ class Orchestrator:
                 mask(text, ctx.known, vault),
                 detected,
             )
+            await TimelineRepository(session).append(
+                ctx.shipment.id,
+                TimelineEventType.MESSAGE_IN,
+                {"message_id": message_id, "sender": Sender.CUSTOMER.value,
+                 "language": detected.value if detected else None},
+                conversation_id,
+            )  # fmt: skip
 
             # Safety checks that never wait for an LLM.
             safety = SafetyService(session, self._cipher)
@@ -481,6 +496,7 @@ class Orchestrator:
                 if ctx.conversation.draft_encrypted
                 else None
             )
+            handoff = False
             match ctx.conversation.state:
                 case ConversationState.RESOLVED | ConversationState.RTO_CONFIRMED:
                     template = _DONE[action]
@@ -490,11 +506,14 @@ class Orchestrator:
                         is OutboxStatus.CANCELLED
                     )
                     template = Template.WRITE_SKIPPED if skipped else Template.WRITE_FAILED
+                    handoff = True  # escalated now, but the customer must still be told
                 case _:
                     # Still going: never claim it is done.
                     template = Template.WRITE_PENDING
             text = self._render(Reply(template), ctx, draft)
-            return await self._send(session, ctx, [text], latency_ms=timings.total_ms())
+            return await self._send(
+                session, ctx, [text], latency_ms=timings.total_ms(), handoff=handoff
+            )
 
     # Sending
 
@@ -516,9 +535,19 @@ class Orchestrator:
             if not await safety.may_send(ctx.conversation.id, Sender.BOT, handoff=handoff):
                 logger.info("send_blocked", conversation_id=str(ctx.conversation.id))
                 break
-            await self._store_out(messages, ctx, guarded, latency_ms)
+            await self._store_out(session, messages, ctx, guarded, latency_ms)
             sent.append(guarded)
+        if sent:
+            self._schedule_reminder(ctx.conversation)
         return sent
+
+    def _schedule_reminder(self, conversation: Conversation) -> None:
+        """After the bot's message: if it waits for the customer, remind them once later."""
+        if conversation.state in _AWAITING_CUSTOMER:
+            delay = timedelta(seconds=self._config.reminder_delay_s)
+            conversation.reminder_due_at = self._now() + delay
+        else:
+            conversation.reminder_due_at = None
 
     async def _send_final(
         self, session: AsyncSession, ctx: _Context, text: str | None
@@ -528,13 +557,20 @@ class Orchestrator:
             return []
         safety = SafetyService(session, self._cipher)
         guarded = await safety.guard_outbound(ctx.conversation.id, text, ctx.language)
-        await self._store_out(MessageRepository(session, self._cipher), ctx, guarded, None)
+        await self._store_out(session, MessageRepository(session, self._cipher), ctx, guarded, None)
+        ctx.conversation.reminder_due_at = None
         return [guarded]
 
     async def _store_out(
-        self, messages: MessageRepository, ctx: _Context, text: str, latency_ms: int | None
+        self,
+        session: AsyncSession,
+        messages: MessageRepository,
+        ctx: _Context,
+        text: str,
+        latency_ms: int | None,
+        kind: str | None = None,
     ) -> None:
-        await messages.add(
+        message_id = await messages.add(
             ctx.conversation.id,
             Direction.OUT,
             Sender.BOT,
@@ -543,6 +579,71 @@ class Orchestrator:
             ctx.language,
             latency_ms,
         )
+        data: dict[str, Any] = {
+            "message_id": message_id,
+            "sender": Sender.BOT.value,
+            "language": ctx.language.value,
+        }
+        if kind is not None:
+            data["kind"] = kind
+        await TimelineRepository(session).append(
+            ctx.shipment.id, TimelineEventType.MESSAGE_OUT, data, ctx.conversation.id
+        )
+
+    # Silence
+
+    async def remind(self, conversation_id: uuid.UUID) -> str | None:
+        """Called by the reminder sweep when `reminder_due_at` has passed. The first time, send
+        the one reminder; the next time, mark the conversation NO_RESPONSE for a person.
+        Returns what it did ("reminded", "no_response") or None if nothing was due."""
+        async with self._lock.hold(conversation_id), self._sessions.begin() as session:
+            ctx = await self._load(session, conversation_id)  # locks the row
+            conversation = ctx.conversation
+            now = self._now()
+            due = conversation.reminder_due_at
+            if (
+                due is None
+                or due > now
+                or conversation.state not in _AWAITING_CUSTOMER
+                or conversation.bot_paused
+            ):
+                return None
+            timeline = TimelineRepository(session)
+            if conversation.reminder_sent_at is None:
+                draft = Draft.from_json(
+                    self._cipher.decrypt(conversation.draft_encrypted)
+                    if conversation.draft_encrypted
+                    else None
+                )
+                text = self._render(Reply(Template.REMINDER), ctx, draft)
+                safety = SafetyService(session, self._cipher)
+                guarded = await safety.guard_outbound(conversation_id, text, ctx.language)
+                if not await safety.may_send(conversation_id, Sender.BOT):
+                    conversation.reminder_due_at = None
+                    return None
+                await self._store_out(
+                    session, MessageRepository(session, self._cipher), ctx, guarded, None,
+                    kind="reminder",
+                )  # fmt: skip
+                conversation.reminder_sent_at = now
+                # The unique index makes a second one fail, whatever happens above.
+                await timeline.append(
+                    ctx.shipment.id, TimelineEventType.REMINDER_SENT, {}, conversation_id
+                )
+                self._schedule_reminder(conversation)  # the second silent window
+                logger.info("reminder_sent", conversation_id=str(conversation_id))
+                return "reminded"
+            conversation.state = transition(conversation.state, ConversationState.NO_RESPONSE)
+            conversation.needs_human = True
+            conversation.reminder_due_at = None
+            await timeline.append(
+                ctx.shipment.id,
+                TimelineEventType.CLOSED,
+                {"reason": "no_response"},
+                conversation_id,
+            )
+            logger.info("no_response", conversation_id=str(conversation_id))
+            return "no_response"
 
     def _render(
         self, reply: Reply, ctx: _Context, draft: Draft, rejected_pincode: str | None = None

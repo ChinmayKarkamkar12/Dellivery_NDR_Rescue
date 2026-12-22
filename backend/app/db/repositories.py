@@ -198,6 +198,13 @@ class ShipmentRepository:
             )
         )
 
+    async def ids_for_awb(self, awb: str) -> list[int]:
+        """Every tenant's shipment with this AWB, newest first (sandbox AWBs rarely repeat)."""
+        rows = await self._session.scalars(
+            select(Shipment.id).where(Shipment.awb == awb).order_by(Shipment.id.desc())
+        )
+        return list(rows.all())
+
 
 @dataclass(frozen=True)
 class ConversationSummary:
@@ -412,20 +419,21 @@ class MessageRepository:
         masked_text: str,
         language: Language | None,
         latency_ms: int | None = None,
-    ) -> None:
-        """`masked_text` is kept in plain text for the console and evals: mask it first."""
-        self._session.add(
-            Message(
-                conversation_id=conversation_id,
-                direction=direction,
-                sender=sender,
-                text_encrypted=self._cipher.encrypt(text),
-                masked_text=masked_text,
-                language=language,
-                latency_ms=latency_ms,
-            )
+    ) -> int:
+        """`masked_text` is kept in plain text for the console and evals: mask it first.
+        Returns the message id."""
+        message = Message(
+            conversation_id=conversation_id,
+            direction=direction,
+            sender=sender,
+            text_encrypted=self._cipher.encrypt(text),
+            masked_text=masked_text,
+            language=language,
+            latency_ms=latency_ms,
         )
+        self._session.add(message)
         await self._session.flush()
+        return message.id
 
     async def last_outbound(self, conversation_id: uuid.UUID) -> str | None:
         encrypted = await self._session.scalar(

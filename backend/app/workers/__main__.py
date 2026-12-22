@@ -18,14 +18,14 @@ logger = get_logger(__name__)
 
 
 async def run_worker(settings: Settings) -> None:
-    """Runs until cancelled: the outbox always, NDR polling when a TMS key is set."""
+    """Runs until cancelled: the outbox and reminders always, NDR polling with a TMS key."""
     cipher = PiiCipher.from_settings(settings)
     engine = create_engine(settings)
     redis = create_redis(settings)
     sessions = create_session_factory(engine)
     try:
         async with build_runtime(settings, sessions, redis, cipher) as runtime:
-            tasks = [runtime.outbox.run()]
+            tasks = [runtime.outbox.run(), runtime.reminders.run()]
             if settings.tms_api_key is None:
                 logger.warning("ndr_polling_off", reason="TMS_API_KEY is not set")
             else:

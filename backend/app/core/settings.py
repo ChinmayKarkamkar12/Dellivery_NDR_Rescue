@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     log_level: LogLevel = LogLevel.INFO
     # The grader's hooks under /api/eval. Off unless asked for: they accept any TMS key.
     eval_hooks_enabled: bool = False
+    # Bearer token for the ops endpoints (timeline, reminder sweep). They return 404 without it.
+    admin_token: SecretStr | None = Field(default=None, min_length=32)
+    # A silent customer gets one reminder after this long, then becomes NO_RESPONSE after the
+    # same again. 2 hours in production; set 60 for a demo.
+    reminder_delay_s: int = Field(default=7200, ge=10)
+    reminder_sweep_s: float = Field(default=15.0, gt=0)
     readiness_timeout_s: float = Field(default=2.0, gt=0, le=10)
 
     # LLM. Keys are comma-separated; with none at all, every turn uses the rules-only replies.

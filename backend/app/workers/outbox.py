@@ -233,14 +233,21 @@ class OutboxProcessor:
             entry.last_error = None
             conversation, shipment_id = await self._conversation(session, claimed)
             done = _DONE_STATE.get(claimed.action)
-            if done is not None and conversation.state is ConversationState.WRITING_BACK:
-                conversation.state = done
+            writing = conversation.state is ConversationState.WRITING_BACK
+            closing = done if writing else None
+            if closing is not None:
+                conversation.state = closing
             await TimelineRepository(session).append(
                 shipment_id,
                 TimelineEventType.OUTCOME_CONFIRMED,
                 {"action": claimed.action.value, "result": result, "attempts": claimed.attempts},
                 conversation.id,
             )
+            if closing is not None:
+                await TimelineRepository(session).append(
+                    shipment_id, TimelineEventType.CLOSED, {"reason": closing.value.lower()},
+                    conversation.id,
+                )  # fmt: skip
         logger.info("outbox_done", outbox_id=claimed.id, action=claimed.action.value, result=result)
 
     async def _skip(self, claimed: _Claimed, reason: str) -> None:

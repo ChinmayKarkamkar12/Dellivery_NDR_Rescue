@@ -75,12 +75,23 @@ The code, not the LLM, decides the next step, and nothing is written to the TMS 
 
 Before a write is first sent, the shipment is read once: the TMS itself accepts a re-attempt after a return, and a second booking, so a write to a returned or delivered shipment, or a booking over one someone else already made, is not sent; the customer is told and a person takes over. A write the outbox gives up on (after 6 tries, or a refusal) is listed for the console and handed to a person. Every TMS call, retry and reconcile is on the shipment's timeline.
 
+A customer who goes quiet after the bot's question gets one reminder after `REMINDER_DELAY_S` (2 hours; 60 s for a demo). If they stay quiet for the same again, the conversation becomes `NO_RESPONSE` and is marked as needing a person. A conversation gets one reminder at most, ever: a unique index on the timeline refuses a second one, even with several workers sweeping at once. There's no reminder after an opt-out, an abusive message, a written outcome, or while a person has taken over.
+
+Each shipment's timeline is append-only and records every step: the NDR, each message in and out (by id, never the text), what the reader understood, the proposed and confirmed outcome, every TMS call, the reminder, and how it closed.
+
 ### Eval hooks
 
 Off unless `EVAL_HOOKS_ENABLED=true` (404 otherwise). Both use the same engine as real chat.
 
 - `POST /api/eval/conversations` with `{"awb", "tms_api_key"}` returns `{"conversation_id", "messages": [{"text"}]}`.
 - `POST /api/eval/conversations/{id}/messages` with `{"text"}` returns `{"messages": [{"text"}]}` once any write-back has finished.
+
+### Ops endpoints
+
+Off unless `ADMIN_TOKEN` is set (404 otherwise); send `Authorization: Bearer <ADMIN_TOKEN>`.
+
+- `GET /api/shipments/{awb}/timeline?after=0&limit=100` returns the shipment's events, oldest first. Pass `next_after` back as `after` for the next page. `shipment_id` picks one if two tenants share an AWB.
+- `POST /api/admin/reminders/sweep` sends any due reminders now, instead of waiting up to `REMINDER_SWEEP_S` for the worker.
 
 ## Safety
 

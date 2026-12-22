@@ -9,7 +9,7 @@ from fastapi import FastAPI
 
 from app.agent.runtime import build_runtime
 from app.api import eval as eval_hooks
-from app.api import health, webhooks
+from app.api import health, ops, webhooks
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
@@ -44,6 +44,7 @@ def create_app(
                 now=now or (lambda: datetime.now(UTC)),
             ) as runtime:
                 app.state.orchestrator = runtime.orchestrator
+                app.state.reminders = runtime.reminders
                 yield
         finally:
             await app.state.redis.aclose()
@@ -62,4 +63,6 @@ def create_app(
     app.include_router(webhooks.router)
     if settings.eval_hooks_enabled:
         app.include_router(eval_hooks.router)
+    if settings.admin_token is not None:
+        app.include_router(ops.router)
     return app

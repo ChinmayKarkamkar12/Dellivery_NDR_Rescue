@@ -252,7 +252,16 @@ class TimelineEvent(BigIntId, CreatedAt, Base):
     """Append-only: a trigger rejects UPDATE, DELETE and TRUNCATE."""
 
     __tablename__ = "timeline_events"
-    __table_args__ = (Index(None, "shipment_id", "id"),)
+    __table_args__ = (
+        Index(None, "shipment_id", "id"),
+        # One reminder per conversation, ever.
+        Index(
+            "uq_timeline_events_one_reminder",
+            "conversation_id",
+            unique=True,
+            postgresql_where=text("type = 'reminder_sent'"),
+        ),
+    )
 
     shipment_id: Mapped[int] = mapped_column(ForeignKey("shipments.id"))
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("conversations.id"))

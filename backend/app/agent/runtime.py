@@ -10,13 +10,14 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent.extraction import Extractor
-from app.agent.orchestrator import Orchestrator
+from app.agent.orchestrator import Orchestrator, OrchestratorConfig
 from app.core.security import PiiCipher
 from app.core.settings import Settings, split_list
 from app.llm.factory import build_router
 from app.tms.client import create_http_client
 from app.tms.registry import TmsClients
 from app.workers.outbox import OutboxProcessor
+from app.workers.reminders import ReminderSweeper
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class Runtime:
     orchestrator: Orchestrator
     outbox: OutboxProcessor
     clients: TmsClients
+    reminders: ReminderSweeper
 
 
 @asynccontextmanager
@@ -48,7 +50,11 @@ async def build_runtime(
         )
         # Without any LLM key, every message is read by the rules alone.
         router = build_router(settings, redis, llm_http) if has_llm else None
+        config = OrchestratorConfig(reminder_delay_s=settings.reminder_delay_s)
         orchestrator = Orchestrator(
-            sessions, redis, cipher, Extractor(router), clients, outbox, now=now
+            sessions, redis, cipher, Extractor(router), clients, outbox, config, now=now
         )
-        yield Runtime(orchestrator, outbox, clients)
+        reminders = ReminderSweeper(
+            sessions, orchestrator, interval_s=settings.reminder_sweep_s, now=now
+        )
+        yield Runtime(orchestrator, outbox, clients, reminders)

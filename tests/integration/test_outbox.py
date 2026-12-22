@@ -139,7 +139,7 @@ async def test_a_write_whose_answer_was_lost_is_not_sent_twice(
     # Every call and the reconcile are on the timeline.
     assert TimelineEventType.TMS_CALL in events
     assert TimelineEventType.TMS_RECONCILED in events
-    assert events[-1] is TimelineEventType.OUTCOME_CONFIRMED
+    assert events[-2:] == [TimelineEventType.OUTCOME_CONFIRMED, TimelineEventType.CLOSED]
 
 
 async def test_a_refused_write_goes_to_a_human(make: Callable[..., Setup],
