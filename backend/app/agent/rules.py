@@ -83,8 +83,9 @@ _LANDMARK_BEFORE = re.compile(
 )
 _LANDMARK_AFTER = re.compile(r"^(.+?)\s+(?:ke paas|ke pass|के पास|அருகில்|அருகே)$", re.IGNORECASE)
 _INTRO = re.compile(
-    r"^(?:it is|it's|its|my address is|the address is|address is|address|new address|"
-    r"correct address|full address)\s*:?\s*",
+    r"^(?:it is|it's|its|my address is|the address is|address is|"
+    r"(?:(?:my|mera|naya|sahi|poora|new|correct|full) )*(?:address|pata)(?: hai| is)?|"
+    r"(?:मेरा |नया |सही )?पता(?: है)?|முகவரி)\s*:?\s*",
     re.IGNORECASE,
 )
 

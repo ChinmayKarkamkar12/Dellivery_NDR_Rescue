@@ -156,3 +156,18 @@ def test_not_home_is_not_a_refusal() -> None:
 
 def test_a_day_with_an_off_topic_word_is_off_topic() -> None:
     assert read("what was the score today").intent is Intent.OFF_TOPIC
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Address hai Flat 3, Lake View, Ring Road, near Post Office, pincode 560038",
+        "mera naya address hai Flat 3, Lake View, Ring Road, near Post Office, 560038",
+        "नया पता है Flat 3, Lake View, Ring Road, Post Office के पास, 560038",
+        "முகவரி Flat 3, Lake View, Ring Road, Post Office அருகில், 560038",
+    ],
+)
+def test_address_intros_are_not_part_of_the_address(text: str) -> None:
+    address = read_address(text)
+    assert address.line1 == "Flat 3, Lake View, Ring Road"
+    assert (address.landmark, address.pincode) == ("Post Office", "560038")

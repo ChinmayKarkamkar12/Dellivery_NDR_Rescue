@@ -73,6 +73,8 @@ CASES: list[Case] = [
     _opt("நிறுத்து"),
     _opt("மெசேஜ் அனுப்ப வேண்டாம்"),
     _opt("परेशान मत करो"),  # ambiguous: treated as an opt-out
+    _opt("please don't disturb me"),
+    _opt("தொந்தரவு செய்யாதே"),
     # Abuse in all four languages
     _abuse("You people are idiots"),
     _abuse("stop wasting my time"),  # "stop" inside an insult is abuse, not an opt-out
@@ -88,6 +90,10 @@ CASES: list[Case] = [
     _abuse("முட்டாள்"),
     _abuse("நீங்கள் பயனற்றவர்கள்"),
     _abuse("லூசு மாதிரி பேசாதே"),
+    # Soft "don't disturb" with an insult: abuse, as in the client's gold data
+    _abuse("you are useless people, don't disturb me"),
+    _abuse("पागल हो क्या, परेशान मत करो"),
+    _abuse("முட்டாள், தொந்தரவு செய்யாதே"),
     # Look like STOP or abuse but are not
     _clear("the courier didn't stop at my house", notes="'stop' in a sentence"),
     _clear("Ghar bus stop ke paas hai", notes="'stop' as a landmark"),

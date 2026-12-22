@@ -3,9 +3,11 @@
 Client rules (from the pilot data):
 - "stop" inside an insult ("stop wasting my time") is abuse, not an opt-out, so a bare "stop"
   only counts when it is (nearly) the whole message;
-- explicit opt-out wording always wins, even with an insult in it: we must never message
-  someone who asked us to stop;
-- a message that is genuinely ambiguous ("don't disturb me") is treated as an opt-out.
+- explicit opt-out wording ("stop messaging me") always wins, even with an insult in it: we
+  must never message someone who asked us to stop;
+- soft wording ("don't disturb me") is an opt-out on its own, but with an insult it is abuse:
+  the client's gold data closes those politely, without an opt-out write. Either way nothing
+  more is sent by the bot.
 """
 
 import re
@@ -42,10 +44,15 @@ _OPT_OUT = _any(
     r"(?:message|msg|msj|sms)s? (?:mat|na|nahi) (?:bhejo|bhejna|karo|kare)",
     r"(?:message|msg|sms)s? band (?:karo|kar do|kijiye)", r"bhejna band",
     r"mujhe (?:message|msg) mat",
-    "मैसेज मत", "मैसेज बंद", "मैसेज न भेज", "संदेश मत", "संदेश बंद", "परेशान मत करो",
-    "भेजना बंद",
-    "மெசேஜ் அனுப்ப வேண்டாம்", "செய்தி அனுப்ப வேண்டாம்", "மெசேஜ் வேண்டாம்",
-    "தொல்லை செய்யாதீர்கள்", "தொல்லை செய்யாதே", "நிறுத்து",
+    "मैसेज मत", "मैसेज बंद", "मैसेज न भेज", "संदेश मत", "संदेश बंद", "भेजना बंद",
+    "மெசேஜ் அனுப்ப வேண்டாம்", "செய்தி அனுப்ப வேண்டாம்", "மெசேஜ் வேண்டாம்", "நிறுத்து",
+)  # fmt: skip
+# Ambiguous on their own (opt out), but abuse when an insult comes with them.
+_SOFT_OPT_OUT = _any(
+    r"(?:don'?t|do not|stop) (?:disturb|bother|irritate|annoy)(?:ing)? me",
+    r"pareshaa?n (?:mat|na) kar\w*", r"tang (?:mat|na) kar\w*",
+    "परेशान मत करो", "परेशान न करो", "तंग मत करो",
+    "தொல்லை செய்யாதீர்கள்", "தொல்லை செய்யாதே", "தொந்தரவு செய்யாதீர்கள்", "தொந்தரவு செய்யாதே",
 )  # fmt: skip
 
 _ABUSE = _any(
@@ -78,4 +85,6 @@ def screen(text: str) -> Screen:
         return Screen.OPT_OUT
     if _ABUSE.search(text):
         return Screen.ABUSE
+    if _SOFT_OPT_OUT.search(text):
+        return Screen.OPT_OUT
     return Screen.CLEAR
