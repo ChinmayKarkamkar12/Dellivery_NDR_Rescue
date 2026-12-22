@@ -13,8 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.agent.templates import TEMPLATES, Template
 from app.core.settings import Settings
-from app.db.enums import ConversationState, Direction
+from app.db.enums import ConversationState, Direction, Language
 from app.db.models import Conversation, Message
 from app.main import create_app
 from tests.conftest import ClientFactory
@@ -220,6 +221,18 @@ async def test_the_opener_follows_the_customers_language(hooks: Hooks) -> None:
     conversation_id, _ = await hooks.start(awb)
     reply = await hooks.say(conversation_id, "kal shaam ko bhej do bhai")
     assert "kal" in reply[0] and "shaam" in reply[0]
+
+
+async def test_a_handoff_tells_the_customer_and_then_the_bot_is_quiet(hooks: Hooks) -> None:
+    awb = hooks.ndr("CUSTOMER_NOT_REACHABLE")
+    conversation_id, _ = await hooks.start(awb)
+    for _ in range(2):
+        assert await hooks.say(conversation_id, "hmm") != []
+    handoff = await hooks.say(conversation_id, "hmm")
+    assert handoff == [TEMPLATES[Template.HANDOFF][Language.EN]]
+    assert await hooks.say(conversation_id, "tomorrow evening") == []
+    conversation, _ = await hooks.conversation(conversation_id)
+    assert (conversation.state, conversation.needs_human) == (ConversationState.ESCALATED, True)
 
 
 # Safety through the hooks

@@ -60,12 +60,18 @@ class SafetyService:
         # Per shipment, so it also covers this parcel's later delivery attempts.
         return loaded.shipment.opted_out_at is not None
 
-    async def may_send(self, conversation_id: uuid.UUID, sender: Sender) -> bool:
+    async def may_send(
+        self, conversation_id: uuid.UUID, sender: Sender, *, handoff: bool = False
+    ) -> bool:
+        """`handoff`: the bot's last message in the turn that hands over to a human. It may go
+        out although the conversation is now escalated; opt-out and a pause still stop it."""
         if await self.is_opted_out(conversation_id):
             return False
         if sender is Sender.BOT:
             conversation = (await self._load(conversation_id)).conversation
-            return not conversation.bot_paused and conversation.state not in _BOT_SILENT
+            if conversation.bot_paused:
+                return False
+            return handoff or conversation.state not in _BOT_SILENT
         return True
 
     async def opt_out(self, conversation_id: uuid.UUID) -> str | None:

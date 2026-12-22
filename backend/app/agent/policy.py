@@ -8,16 +8,20 @@ Each NDR reason has a playbook, which is just where the conversation starts:
 - cash not ready: online payment, or another day.
 
 From there the customer can ask for any outcome. Nothing is written until they say yes to a
-read-back of exactly what will be written.
+read-back of exactly what will be written. A "no" to a read-back goes back to collecting at most
+twice; the third goes to a human. An address needs a house number, a landmark and a pincode
+(the desk's rule); a pincode from another city is pointed out in the read-back.
 """
 
 import json
+import re
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
 from enum import StrEnum
 
 from app.agent.extraction import Extraction
 from app.agent.intents import Intent
+from app.agent.pincodes import fits_city
 from app.agent.templates import Template
 from app.db.enums import Action, ConversationState, ReasonCode
 from app.tms.commands import Slot
@@ -25,6 +29,8 @@ from app.tms.dates import MAX_DAYS_AHEAD
 
 S = ConversationState
 MAX_UNCLEAR = 3  # unclear messages in a row before a human takes over
+MAX_REFUSALS = 2  # "no" to a read-back this many times goes back to collecting; then a human
+_DIGIT = re.compile(r"\d")
 _WORKING = {S.OPENED, S.COLLECTING, S.CONFIRMING, S.NO_RESPONSE}
 _ACTIONS = {Intent.REATTEMPT, Intent.ADDRESS_UPDATE, Intent.PREPAID, Intent.RTO}
 
@@ -38,6 +44,7 @@ class Asked(StrEnum):
     DAY = "day"
     SLOT = "slot"
     ADDRESS = "address"
+    HOUSE_NUMBER = "house_number"
     PINCODE = "pincode"
     LANDMARK = "landmark"
     CONFIRM = "confirm"
@@ -54,8 +61,10 @@ class Draft:
     landmark: str | None = None
     pincode: str | None = None
     landmark_asked: bool = False
+    landmark_declined: bool = False  # said "no landmark" once; a second time goes to a human
     asked: Asked = Asked.NOTHING
     unclear: int = 0
+    refusals: int = 0  # "no" to a read-back
 
     def to_json(self) -> str:
         data = asdict(self)
@@ -75,8 +84,10 @@ class Draft:
             landmark=data.get("landmark"),
             pincode=data.get("pincode"),
             landmark_asked=bool(data.get("landmark_asked")),
+            landmark_declined=bool(data.get("landmark_declined")),
             asked=Asked(data.get("asked", Asked.NOTHING)),
             unclear=int(data.get("unclear", 0)),
+            refusals=int(data.get("refusals", 0)),
         )
 
 
@@ -108,6 +119,7 @@ class Turn:
     today: date
     # The TMS's answer for the pincode in this message: None if there is none or it couldn't say.
     pincode_serviceable: bool | None = None
+    city: str | None = None  # the shipment's city, to point out a pincode from elsewhere
 
 
 def bookable_days(today: date) -> list[date]:
@@ -143,11 +155,20 @@ class _Playbook:
             if intent is Intent.CONFIRM_YES and self._complete():
                 return self._write()
             if intent is Intent.CONFIRM_NO:
-                draft = replace(self.draft, asked=Asked.NOTHING)
-                return self._say(S.COLLECTING, draft, Template.WHAT_TO_CHANGE)
+                refusals = self.turn.draft.refusals + 1
+                self.draft = replace(self.draft, refusals=refusals)
+                if refusals > MAX_REFUSALS:
+                    return self._handoff(self.draft, "read_back_refused")
+                if not (self._gives_day_or_slot() or self._gives_address_details()):
+                    draft = replace(self.draft, asked=Asked.NOTHING)
+                    return self._say(S.COLLECTING, draft, Template.WHAT_TO_CHANGE)
+                # "No, make it evening": the correction is read below.
 
         if asked is Asked.LANDMARK and intent is Intent.CONFIRM_NO:
-            return self._address(self.draft)  # "no landmark": go on without one
+            if self.draft.landmark_declined:
+                return self._handoff(self.draft, "no_landmark")
+            draft = replace(self.draft, landmark_declined=True)
+            return self._ask(draft, Asked.LANDMARK, Template.LANDMARK_NEEDED)
 
         # A reply that isn't a read-back clears any pending one, so a later "yes" can't write.
         steered = replace(self.draft, asked=Asked.NOTHING)
@@ -189,6 +210,8 @@ class _Playbook:
             return self._say(
                 S.COLLECTING, replace(draft, asked=Asked.DAY), Template.BAD_DAY, ("days",)
             )
+        if self.reading.out_of_hours and self.reading.slot is None:
+            return self._ask(replace(draft, slot=None), Asked.SLOT, Template.BAD_TIME)
         if draft.day is None and draft.slot is None:
             return self._ask(draft, Asked.DAY_AND_SLOT, Template.ASK_DAY_AND_SLOT, ("days",))
         if draft.day is None:
@@ -214,6 +237,14 @@ class _Playbook:
         elif self.turn.draft.asked is Asked.LANDMARK and not reading.address_line1:
             # A bare answer to "is there a landmark?" is the landmark.
             draft = replace(draft, landmark=_bare_answer(self.turn.text))
+        if (
+            self.turn.draft.asked is Asked.HOUSE_NUMBER
+            and not reading.address_line1
+            and draft.line1 is not None
+        ):
+            house = _bare_answer(self.turn.text)
+            if _DIGIT.search(house):
+                draft = replace(draft, line1=f"{house}, {draft.line1}")
 
         if rejected is not None:
             pincode, template = rejected
@@ -223,12 +254,13 @@ class _Playbook:
             return replace(decision, rejected_pincode=pincode)
         if draft.line1 is None:
             return self._ask(draft, Asked.ADDRESS, Template.ASK_ADDRESS)
+        if not _DIGIT.search(draft.line1):
+            return self._ask(draft, Asked.HOUSE_NUMBER, Template.ASK_HOUSE_NUMBER)
         if draft.pincode is None:
             return self._ask(draft, Asked.PINCODE, Template.ASK_PINCODE)
-        if draft.landmark is None and not draft.landmark_asked:
-            return self._ask(
-                replace(draft, landmark_asked=True), Asked.LANDMARK, Template.ASK_LANDMARK
-            )
+        if draft.landmark is None:
+            template = Template.LANDMARK_NEEDED if draft.landmark_asked else Template.ASK_LANDMARK
+            return self._ask(replace(draft, landmark_asked=True), Asked.LANDMARK, template)
         return self._confirm(draft)
 
     def _yes(self) -> Decision:
@@ -269,6 +301,16 @@ class _Playbook:
             draft = replace(draft, asked=Asked.NOTHING)
         return Decision(S.COLLECTING, draft, (Reply(Template.UNCLEAR), follow))
 
+    @staticmethod
+    def _handoff(draft: Draft, why: str) -> Decision:
+        return Decision(
+            S.ESCALATED,
+            replace(draft, asked=Asked.NOTHING),
+            (Reply(Template.HANDOFF),),
+            needs_human=True,
+            notes=(why,),
+        )
+
     def _write(self) -> Decision:
         draft = replace(self.draft, asked=Asked.NOTHING)
         return Decision(S.WRITING_BACK, draft, write=draft.action, notes=("confirmed",))
@@ -277,6 +319,12 @@ class _Playbook:
 
     def _confirm(self, draft: Draft) -> Decision:
         template = _CONFIRM[draft.action] if draft.action else Template.SAFE_FALLBACK
+        if (
+            draft.action is Action.ADDRESS_UPDATE
+            and draft.pincode
+            and not fits_city(draft.pincode, self.turn.city)
+        ):
+            template = Template.CONFIRM_ADDRESS_CHECK_PIN
         needs = {
             Action.REATTEMPT: ("day", "slot"),
             Action.ADDRESS_UPDATE: ("line1", "landmark", "pincode"),
@@ -302,7 +350,7 @@ class _Playbook:
             case Action.REATTEMPT:
                 return draft.day is not None and draft.slot is not None
             case Action.ADDRESS_UPDATE:
-                return draft.line1 is not None and draft.pincode is not None
+                return None not in (draft.line1, draft.pincode, draft.landmark)
             case Action.PREPAID | Action.RTO:
                 return True
             case _:
@@ -316,10 +364,18 @@ class _Playbook:
             return True
         # Bare answers to an address question: "Post Office", for "is there a landmark?"
         asked = self.turn.draft.asked
-        return asked is Asked.LANDMARK and reading.intent is Intent.UNCLEAR
+        return asked in (Asked.LANDMARK, Asked.HOUSE_NUMBER) and reading.intent in (
+            Intent.UNCLEAR,
+            Intent.ADDRESS_UPDATE,
+        )
 
     def _gives_day_or_slot(self) -> bool:
-        return self.reading.day_offset is not None or self.reading.slot is not None
+        reading = self.reading
+        return reading.day_offset is not None or reading.slot is not None or reading.out_of_hours
+
+    def _gives_address_details(self) -> bool:
+        reading = self.reading
+        return bool(reading.address_line1 or reading.pincode or reading.landmark)
 
     def _address_known(self) -> bool:
         return self.draft.line1 is not None and self.draft.pincode is not None
@@ -336,6 +392,7 @@ _REASK = {
     Asked.DAY: Reply(Template.ASK_DAY, ("days", "slot")),
     Asked.SLOT: Reply(Template.ASK_SLOT, ("day",)),
     Asked.ADDRESS: Reply(Template.ASK_ADDRESS),
+    Asked.HOUSE_NUMBER: Reply(Template.ASK_HOUSE_NUMBER),
     Asked.PINCODE: Reply(Template.ASK_PINCODE),
     Asked.LANDMARK: Reply(Template.ASK_LANDMARK),
 }

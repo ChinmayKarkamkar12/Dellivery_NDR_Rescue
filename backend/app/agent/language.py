@@ -21,7 +21,11 @@ _HINGLISH = {
 _TANGLISH = {
     "naalai", "naalaikku", "indru", "inniku", "kaalai", "maalai", "mathiyam", "venum",
     "vendam", "illa", "illai", "sari", "seri", "anuppunga", "anuppu", "vanga", "romba",
-    "nandri", "enna", "ennoda", "veedu", "panam",
+    "nandri", "enna", "ennoda", "veedu", "panam", "saayangalam", "sayangalam", "manikku",
+    "mani", "vaanga", "panren", "pannuren", "pannunga", "panunga", "panni", "pannalam",
+    "irukku", "iruken", "irukken", "kudunga", "naan", "unga", "enakku", "eppo", "inga", "anga",
+    "aama", "aamam", "venaam", "nalaiku", "nalaikku", "naalaiku", "la",
+    "anna", "akka", "kaasu", "vandhu", "varen", "varuven", "thirumba", "marunaal",
 }  # fmt: skip
 _ENGLISH = {
     "the", "please", "deliver", "delivery", "tomorrow", "today", "morning", "evening",
@@ -43,7 +47,7 @@ def detect(text: str) -> Language | None:
     tanglish = sum(word in _TANGLISH for word in words)
     hinglish = sum(word in _HINGLISH for word in words)
     english = sum(word in _ENGLISH for word in words)
-    if tanglish and tanglish >= hinglish:
+    if tanglish > hinglish:  # a tie is Hinglish: "la do" is Hindi too
         return Language.TA
     if hinglish and hinglish >= english / 2:
         return Language.HINGLISH

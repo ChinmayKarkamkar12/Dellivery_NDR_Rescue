@@ -4,6 +4,8 @@
 - The LLM sees masked text and returns only intent, day and slot. Address fields always come
   from the rules, so no address ever reaches an LLM.
 - If no LLM answers within the turn budget, the rules' reading is used.
+- A day or slot the rules read without doubt wins over the LLM's: date and time checks never
+  depend on a model. The LLM fills them only when the rules found none or found two.
 - STOP and abuse are screened before this runs (app/safety/screening.py).
 """
 
@@ -43,7 +45,9 @@ intent, exactly one of:
 day_offset: days from today for the delivery (today 0, tomorrow 1, day after tomorrow 2), or
 null if no day is given. Hindi/Hinglish "kal" = 1 and "parso" = 2 when about the future;
 Tamil "naalai" = 1 and "naalai marunaal" = 2.
-slot: morning (9 am to 1 pm), afternoon (1 to 5 pm), evening (5 to 9 pm), or null if none.
+Weekdays and dates count from today's date, given below.
+slot: morning (9 am to 1 pm), afternoon (1 to 5 pm), evening (5 to 9 pm), or null if none is
+given or the time is outside 9 am to 9 pm.
 abusive: true if the message insults or abuses anyone, otherwise false.
 """
 
@@ -62,7 +66,7 @@ class LlmReading(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     intent: Intent
-    day_offset: int | None = Field(ge=0, le=7)
+    day_offset: int | None = Field(ge=0, le=60)
     slot: Slot | None
     abusive: bool
 
@@ -76,6 +80,7 @@ class Extraction:
     landmark: str | None
     pincode: str | None
     source: Literal["rules", "llm", "rules_fallback"]
+    out_of_hours: bool = False  # a time outside 9 am to 9 pm, so no slot
     abusive: bool = False  # the LLM's flag; the abuse lexicon runs earlier, in screening
     completion: Completion[LlmReading] | None = None  # for llm_calls; None if not asked
 
@@ -85,7 +90,7 @@ def _prompt(masked: str, reason: ReasonCode | None, today: date | None) -> str:
     if reason is not None:
         lines.append(f"Why delivery failed: {_REASONS[reason]}.")
     if today is not None:
-        lines.append(f"Today is {today:%A}.")
+        lines.append(f"Today is {today:%A %d %B %Y}.")
     # The customer can't close the quotes early and write their own instructions after them.
     quoted = masked.replace("<<<", "«").replace(">>>", "»")
     lines.append(f"Customer message:\n<<<\n{quoted}\n>>>")
@@ -108,7 +113,7 @@ class Extractor:
     ) -> Extraction:
         """`known` is the customer's name, phone and address from the shipment; `vault` keeps
         tokens stable across the conversation (load and save it with PiiVault)."""
-        reading = rules.read(text)
+        reading = rules.read(text, today)
         from_rules = Extraction(
             intent=reading.intent,
             day_offset=reading.day_offset,
@@ -117,6 +122,7 @@ class Extractor:
             landmark=reading.landmark,
             pincode=reading.pincode,
             source="rules",
+            out_of_hours=reading.out_of_hours,
         )
         if reading.confident or self._router is None:
             return from_rules
@@ -140,8 +146,8 @@ class Extractor:
         return replace(
             from_rules,
             intent=llm.intent,
-            day_offset=llm.day_offset,
-            slot=llm.slot,
+            day_offset=reading.day_offset if reading.day_offset is not None else llm.day_offset,
+            slot=reading.slot or (None if reading.out_of_hours else llm.slot),
             abusive=llm.abusive,
             source="llm",
             completion=completion,

@@ -227,3 +227,24 @@ async def test_the_vault_is_encrypted_and_survives_turns(redis: Redis, cipher: P
     assert mask("9812345678 again", vault=later) == "<PHONE_1> again"
     assert (await store.load(uuid.uuid4())).tokens == {}
     await redis.delete(f"pii:vault:{conversation_id}")
+
+
+async def test_a_handoff_message_still_respects_opt_out_and_pause(
+    session: AsyncSession, cipher: PiiCipher, account: int
+) -> None:
+    conversation = await conversation_for(session, cipher, account, 9)
+    conversation.state = ConversationState.ESCALATED
+    await session.flush()
+    safety = SafetyService(session, cipher)
+    assert not await safety.may_send(conversation.id, Sender.BOT)  # the bot is quiet now
+    assert await safety.may_send(conversation.id, Sender.BOT, handoff=True)  # but says why once
+
+    conversation.bot_paused = True
+    await session.flush()
+    assert not await safety.may_send(conversation.id, Sender.BOT, handoff=True)
+
+    conversation.bot_paused = False
+    conversation.state = ConversationState.COLLECTING
+    await session.flush()
+    await safety.opt_out(conversation.id)
+    assert not await safety.may_send(conversation.id, Sender.BOT, handoff=True)

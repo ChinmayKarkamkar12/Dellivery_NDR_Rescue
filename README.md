@@ -45,6 +45,7 @@ uv run --env-file .env alembic upgrade head
 | Eval hooks against the real sandbox (app running with `EVAL_HOOKS_ENABLED=true`) | `uv run python scripts/eval_smoke.py --base-url http://127.0.0.1:8000` |
 | Red-team the safety layer against the live LLM | `uv run --env-file .env python scripts/verify_safety.py` (checks what reached the providers and the logs) |
 | Accuracy of the rules-only reading on the pilot samples | `uv run python scripts/check_rules.py` |
+| Extraction accuracy per language on the held-out set (add `--llm` for the live LLM) | `uv run python scripts/check_extraction.py` |
 | Lint, format, types | `uv run ruff check`, `uv run ruff format`, `uv run mypy` |
 | Frontend checks | `pnpm --dir frontend lint`, `typecheck`, `test`, `build` |
 
@@ -59,17 +60,17 @@ Stop the `web`, `frontend` or `worker` container before running the same thing o
 
 ## How messages are understood
 
-- Rules read what must never depend on an LLM: yes/no answers, pincodes, and the address itself. A plain "yes" or a bare pincode never reaches an LLM.
-- Everything else goes to an LLM, which only classifies the intent and reads the day and time slot into a fixed schema. Code decides what happens next.
+- Rules read what must never depend on an LLM: yes/no answers, pincodes, the address itself, and days and times. "kal shaam", "next Monday", "25 Dec", "24 tarikh", "நாளை மாலை 6 மணிக்கு", "after 5" all resolve to a date in IST and a slot (morning 9-1, afternoon 1-5, evening 5-9); a time outside 9 am to 9 pm gets a clear answer. A day that is turned down ("aaj nahi") or in the past tense ("kal ghar pe nahi tha") doesn't count. A plain "yes" or a bare pincode never reaches an LLM.
+- Everything else goes to an LLM, which only classifies the intent and reads the day and slot into a fixed schema. When the rules found exactly one day or slot, theirs wins; the LLM fills in only when the rules found none or two. Code decides what happens next.
 - The LLM sees masked text (see Safety below).
 - Calls try every Gemini key in turn, then OpenRouter's free models, within 2.5 s per attempt and 6 s per turn. A key that hits a rate limit, runs out of daily quota or fails authentication is skipped by every process until it recovers. If nothing answers in time, the rules' reading is used, so a conversation never stalls.
 - Every attempt is stored in `llm_calls` with a label for the key, never the key itself.
 
 ## How a conversation runs
 
-Each NDR reason has a playbook: an unreachable customer is asked if they still want the parcel and when; an address problem asks for the address line, landmark and 6-digit pincode (checked with the TMS); a later-delivery request asks for a day and a slot; a refusal or missing cash offers another delivery, online payment or a return. Every reply comes from a template in the customer's language, which follows whatever they write in.
+Each NDR reason has a playbook: an unreachable customer is asked if they still want the parcel and when; an address problem asks for the address line with a house number, a landmark and the 6-digit pincode (all three required by the desk; the pincode is checked with the TMS, and one that doesn't fit the parcel's city is pointed out in the read-back); a later-delivery request asks for a day and a slot; a refusal or missing cash offers another delivery, online payment or a return. Every reply comes from a template in the customer's language and script (English, Hindi in Devanagari, Hinglish in Latin script, Tamil in Tamil script, also for romanised Tamil), which follows whatever they last wrote in; a message too short to tell, like "ok", keeps the current language.
 
-The code, not the LLM, decides the next step, and nothing is written to the TMS until the customer says yes to a read-back of exactly what will be written. The write goes into an outbox in the same transaction as the decision; the outbox sends it once (reading the shipment back after any doubt), and the reply waits for it within a budget. If it hasn't landed in time, the reply says it is in progress, never that it is done. Turns on one conversation run one at a time.
+The code, not the LLM, decides the next step, and nothing is written to the TMS until the customer says yes to a read-back of exactly what will be written. "No" goes back to collecting (a correction in the same message, like "no, make it evening", is read at once); the third "no" hands the conversation to a person, who is told why. The write goes into an outbox in the same transaction as the decision; the outbox sends it once (reading the shipment back after any doubt), and the reply waits for it within a budget. If it hasn't landed in time, the reply says it is in progress, never that it is done. Turns on one conversation run one at a time.
 
 ### Eval hooks
 

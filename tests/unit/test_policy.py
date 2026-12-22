@@ -132,7 +132,7 @@ def test_unserviceable_pincode_is_refused() -> None:
     assert templates(decision.replies) == [Template.NOT_SERVICEABLE]
 
 
-def test_landmark_is_asked_once_and_a_bare_answer_fills_it() -> None:
+def test_landmark_is_required_and_a_bare_answer_fills_it() -> None:
     draft = Draft(action=Action.ADDRESS_UPDATE, line1="Flat 1, X", pincode="411001")
     asked = decide(turn(R.ADDRESS_ISSUE, reading(Intent.ADDRESS_UPDATE), S.COLLECTING, draft))
     assert templates(asked.replies) == [Template.ASK_LANDMARK]
@@ -141,8 +141,85 @@ def test_landmark_is_asked_once_and_a_bare_answer_fills_it() -> None:
     )
     assert answered.draft.landmark == "Post Office"
     assert answered.state is S.CONFIRMING
+
+    # "No landmark": the desk needs one, so ask again with examples, then hand over.
     none = decide(turn(R.ADDRESS_ISSUE, reading(Intent.CONFIRM_NO), S.COLLECTING, asked.draft))
-    assert none.state is S.CONFIRMING  # "no landmark": go on without one
+    assert (none.state, templates(none.replies)) == (S.COLLECTING, [Template.LANDMARK_NEEDED])
+    again = decide(turn(R.ADDRESS_ISSUE, reading(Intent.CONFIRM_NO), S.COLLECTING, none.draft))
+    assert (again.state, again.needs_human) == (S.ESCALATED, True)
+    assert templates(again.replies) == [Template.HANDOFF]
+    late = decide(
+        turn(R.ADDRESS_ISSUE, reading(), S.COLLECTING, none.draft, text="SBI ATM")
+    )  # fmt: skip
+    assert (late.state, late.draft.landmark) == (S.CONFIRMING, "SBI ATM")
+
+
+def test_an_address_without_a_house_number_asks_for_it() -> None:
+    first = decide(
+        turn(R.ADDRESS_ISSUE, reading(Intent.ADDRESS_UPDATE, line1="Shanti Niwas, MG Road",
+                                      landmark="Temple", pincode="411001"))
+    )  # fmt: skip
+    assert templates(first.replies) == [Template.ASK_HOUSE_NUMBER]
+    answered = decide(
+        turn(R.ADDRESS_ISSUE, reading(), S.COLLECTING, first.draft, text="Flat 302")
+    )  # fmt: skip
+    assert answered.draft.line1 == "Flat 302, Shanti Niwas, MG Road"
+    assert templates(answered.replies) == [Template.CONFIRM_ADDRESS]
+    no_number = decide(
+        turn(R.ADDRESS_ISSUE, reading(), S.COLLECTING, first.draft, text="dont know")
+    )  # fmt: skip
+    assert templates(no_number.replies) == [Template.ASK_HOUSE_NUMBER]
+
+
+@pytest.mark.parametrize(
+    ("city", "pincode", "template"),
+    [
+        ("Mumbai", "400050", Template.CONFIRM_ADDRESS),
+        ("Mumbai", "560038", Template.CONFIRM_ADDRESS_CHECK_PIN),
+        ("Delhi", "201301", Template.CONFIRM_ADDRESS),  # Noida, in the NCR
+        ("Hyderabad", "520001", Template.CONFIRM_ADDRESS),  # neighbouring region
+        ("Shillong", "560038", Template.CONFIRM_ADDRESS),  # unknown city: never questioned
+    ],
+)
+def test_a_pincode_from_another_city_is_pointed_out_in_the_read_back(
+    city: str, pincode: str, template: Template
+) -> None:
+    address = reading(Intent.ADDRESS_UPDATE, line1="Flat 1, X", landmark="Park", pincode=pincode)
+    decision = decide(replace(turn(R.ADDRESS_ISSUE, address), city=city))
+    assert templates(decision.replies) == [template]
+    assert decision.state is S.CONFIRMING  # a yes still writes it
+
+
+def test_a_no_to_the_read_back_goes_back_twice_then_to_a_human() -> None:
+    draft = decide(turn(R.COD_NOT_READY, reading(Intent.PREPAID))).draft
+    for _ in range(2):
+        no = decide(turn(R.COD_NOT_READY, reading(Intent.CONFIRM_NO), S.CONFIRMING, draft))
+        assert (no.state, templates(no.replies)) == (S.COLLECTING, [Template.WHAT_TO_CHANGE])
+        draft = decide(turn(R.COD_NOT_READY, reading(Intent.PREPAID), S.COLLECTING, no.draft)).draft
+    third = decide(turn(R.COD_NOT_READY, reading(Intent.CONFIRM_NO), S.CONFIRMING, draft))
+    assert (third.state, third.needs_human, third.write) == (S.ESCALATED, True, None)
+    assert templates(third.replies) == [Template.HANDOFF]
+
+
+def test_no_with_a_correction_reads_the_correction() -> None:
+    first = decide(turn(R.CUSTOMER_NOT_REACHABLE, reading(Intent.REATTEMPT, 1, Slot.MORNING)))
+    fixed = decide(
+        turn(R.CUSTOMER_NOT_REACHABLE, reading(Intent.CONFIRM_NO, slot=Slot.EVENING),
+             S.CONFIRMING, first.draft)
+    )  # fmt: skip
+    assert templates(fixed.replies) == [Template.CONFIRM_REATTEMPT]
+    assert (fixed.draft.day, fixed.draft.slot, fixed.draft.refusals) == (
+        date(2026, 12, 23), Slot.EVENING, 1,
+    )  # fmt: skip
+    assert fixed.write is None  # read back again; nothing written
+
+
+def test_a_time_out_of_hours_asks_for_a_slot() -> None:
+    late = Extraction(Intent.REATTEMPT, 1, None, None, None, None, "rules", out_of_hours=True)
+    decision = decide(turn(R.CUSTOMER_NOT_REACHABLE, late))
+    assert templates(decision.replies) == [Template.BAD_TIME]
+    assert (decision.draft.day, decision.draft.asked) == (date(2026, 12, 23), Asked.SLOT)
+    assert decision.state is S.COLLECTING
 
 
 def test_a_new_day_alone_does_not_fix_an_address_problem() -> None:
@@ -238,8 +315,9 @@ def test_while_writing_the_customer_is_told_to_wait() -> None:
 
 
 def test_draft_round_trips_through_json() -> None:
-    draft = Draft(Action.REATTEMPT, TUESDAY, Slot.EVENING, "Flat 1", "Park", "411001", True,
-                  Asked.CONFIRM, 2)  # fmt: skip
+    draft = Draft(Action.REATTEMPT, TUESDAY, Slot.EVENING, "Flat 1", "Park", "411001",
+                  landmark_asked=True, landmark_declined=True, asked=Asked.CONFIRM, unclear=2,
+                  refusals=1)  # fmt: skip
     assert Draft.from_json(draft.to_json()) == draft
     assert Draft.from_json(None) == Draft()
     assert replace(draft, unclear=0) != draft

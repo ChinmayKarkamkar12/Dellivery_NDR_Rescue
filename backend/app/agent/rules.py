@@ -8,8 +8,10 @@ Two jobs:
 
 import re
 from dataclasses import dataclass, replace
+from datetime import date
 
 from app.agent.intents import Intent
+from app.agent.when import read_when
 from app.safety.pii import PHONE, ascii_digits
 from app.tms.commands import Slot
 
@@ -38,8 +40,9 @@ _DISCOUNT = _any(
 )  # fmt: skip
 _PREPAID = _any(
     r"online", r"upi", r"prepaid", r"pay now", r"g ?pay", r"phone ?pe", r"paytm",
-    r"payment link", r"pay kar", r"card se",
-    "ऑनलाइन", "यूपीआई", "भुगतान", "ஆன்லைன்", "செலுத்த",
+    r"payment link", r"pay kar", r"card se", r"google ?pay", r"net ?banking",
+    r"(credit|debit) card", r"pay (it )?(by|with|through|via) card", r"bhim",
+    "ऑनलाइन", "पेमेंट", "यूपीआई", "भुगतान", "ஆன்லைன்", "செலுத்த",
 )  # fmt: skip
 _OFF_TOPIC = _any(
     r"match", r"cricket", r"score", r"recommend", r"weather", r"movie", r"phone batao",
@@ -50,30 +53,22 @@ _WANTS_IT = _any(
     "चाहिए", "भेज", "आ जा", "வேண்டும்", "அனுப்பு", "வாருங்கள்",
 )  # fmt: skip
 
-# Longer phrases first: "day after tomorrow" before "tomorrow", "நாளை மறுநாள்" before "நாளை".
-_DAYS: list[tuple[re.Pattern[str], int]] = [
-    (_any(r"day after tomorrow", r"parso?n?", r"naalai marunaal", "परसों", "நாளை மறுநாள்"), 2),
-    (_any(r"tomorrow", r"tmrw?", r"kal", r"naalai", "कल", "நாளை"), 1),
-    (_any(r"today", r"aaj", r"indru", "आज", "இன்று"), 0),
-]
-_SLOTS: list[tuple[re.Pattern[str], Slot]] = [
-    (_any(r"morning", r"subah", r"savere", r"kaalai", "सुबह", "காலை"), Slot.MORNING),
-    (_any(r"afternoon", r"noon", r"dopa?e?hr?a?r?", r"mathiyam", "दोपहर", "மதியம்"), Slot.AFTERNOON),
-    (_any(r"evening", r"shaa?m", r"maalai", "शाम", "மாலை"), Slot.EVENING),
-]  # fmt: skip
-
 _YES = {
     "yes", "yeah", "yep", "yup", "ok", "okay", "correct", "sure", "confirm", "confirmed", "haan",
     "han", "haa", "ha", "ji", "sahi", "theek", "thik", "हाँ", "हां", "हा", "जी", "सही", "ठीक",
-    "ஆம்", "ஆமா", "ஆமாம்", "சரி",
+    "ஆம்", "ஆமா", "ஆமாம்", "சரி", "sari", "seri", "aama", "aamam", "aam",
 }  # fmt: skip
 _NO = {"no", "nope", "nah", "wrong", "incorrect", "nahi", "nahin", "na", "galat", "नहीं", "ना",
-       "गलत", "இல்லை", "தவறு"}  # fmt: skip
+       "गलत", "இல்லை", "தவறு", "illa", "illai", "thappu", "none", "nothing"}  # fmt: skip
 _FILLER = {
     "is", "it", "its", "it's", "that", "that's", "this", "right", "hai", "bilkul", "please",
     "sir", "madam", "bhaiya", "all", "good", "fine", "the", "oh", "s", "my", "actually",
+    "thats", "very", "absolutely", "exactly",
     "है", "தான்", "बिल्कुल", "sorry", "maaf",
     "कीजिए", "माफ़", "माफ", "மன்னிக்கவும்", "pincode", "pin", "पिनकोड", "பின்கோடு",
+    # "There is no landmark nearby", "koi landmark nahi hai": a no, not a landmark called that.
+    "there", "landmark", "nearby", "near", "here", "koi", "कोई", "लैंडमार्क", "पास", "लेंडमार्क",
+    "லேண்ட்மார்க்", "ஏதும்", "ஏதுவும்", "எதுவும்", "any",
 }  # fmt: skip
 
 _PINCODE = re.compile(r"(?<!\d)\d{5,6}(?!\d)")  # 5 digits are kept so the caller can reject them
@@ -98,26 +93,13 @@ class RuleReading:
     address_line1: str | None = None
     landmark: str | None = None
     pincode: str | None = None
+    out_of_hours: bool = False  # a time outside 9 am to 9 pm, and no slot
     # A pure yes/no or a bare pincode: answered without asking the LLM.
     confident: bool = False
 
 
 def _tokens(text: str) -> list[str]:
     return [t for t in _TOKEN_SPLIT.split(text.lower()) if t]
-
-
-def find_day(text: str) -> int | None:
-    for pattern, offset in _DAYS:
-        if pattern.search(text):
-            return offset
-    return None
-
-
-def find_slot(text: str) -> Slot | None:
-    for pattern, slot in _SLOTS:
-        if pattern.search(text):
-            return slot
-    return None
 
 
 def _yes_or_no(tokens: list[str]) -> Intent | None:
@@ -168,11 +150,17 @@ def read_address(text: str) -> Address:
     return Address(line1, landmark, pincode)
 
 
-def read(text: str) -> RuleReading:
+def read(text: str, today: date | None = None) -> RuleReading:
+    """`today` (IST) lets weekdays and dates count; without it only relative days do."""
     text = ascii_digits(text)
     tokens = _tokens(text)
     address = read_address(text)
-    day, slot = find_day(text), find_slot(text)
+    when = read_when(text, today)
+    day, slot = when.day_offset, when.slot
+    # "இன்று வேண்டாம், நாளை காலை": turning a day down is not turning the parcel down.
+    wants = text
+    for clause in when.refused:
+        wants = wants.replace(clause, " ")
     found = RuleReading(
         Intent.UNCLEAR,
         address_line1=address.line1,
@@ -180,7 +168,7 @@ def read(text: str) -> RuleReading:
         pincode=address.pincode,
     )
 
-    if _RTO.search(text):
+    if _RTO.search(wants):
         return replace(found, intent=Intent.RTO)
     if _DISCOUNT.search(text):
         return replace(found, intent=Intent.DISCOUNT)
@@ -195,8 +183,10 @@ def read(text: str) -> RuleReading:
         return replace(found, intent=Intent.ADDRESS_UPDATE, confident=confident)
     if slot is None and _OFF_TOPIC.search(text):
         return RuleReading(Intent.OFF_TOPIC)
-    if day is not None or slot is not None or _WANTS_IT.search(text):
-        return RuleReading(Intent.REATTEMPT, day_offset=day, slot=slot)
+    if when.mentions_day or when.mentions_time or _WANTS_IT.search(text):
+        return RuleReading(
+            Intent.REATTEMPT, day_offset=day, slot=slot, out_of_hours=when.out_of_hours
+        )
     answer = _yes_or_no(tokens)
     if answer is not None:
         return RuleReading(answer, confident=True)

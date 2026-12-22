@@ -303,6 +303,7 @@ class Orchestrator:
                     text=text,
                     today=today,
                     pincode_serviceable=serviceable,
+                    city=ctx.city,
                 )
             )
             decision, write = await self._apply(session, ctx, decision)
@@ -313,7 +314,13 @@ class Orchestrator:
                     self._render(reply, ctx, decision.draft, decision.rejected_pincode)
                     for reply in decision.replies
                 ]
-                texts = await self._send(session, ctx, rendered, latency_ms=timings.total_ms())
+                texts = await self._send(
+                    session,
+                    ctx,
+                    rendered,
+                    latency_ms=timings.total_ms(),
+                    handoff=decision.state is ConversationState.ESCALATED,
+                )
             await self._vaults.save(conversation_id, vault)
             timings.lap("send")
             return texts, write
@@ -484,15 +491,21 @@ class Orchestrator:
     # Sending
 
     async def _send(
-        self, session: AsyncSession, ctx: _Context, texts: list[str], latency_ms: int | None
+        self,
+        session: AsyncSession,
+        ctx: _Context,
+        texts: list[str],
+        latency_ms: int | None,
+        handoff: bool = False,
     ) -> list[str]:
-        """Guard every text, check opt-out and pause right before sending, then store."""
+        """Guard every text, check opt-out and pause right before sending, then store.
+        `handoff`: this turn hands over to a human, so its message still goes out."""
         safety = SafetyService(session, self._cipher)
         messages = MessageRepository(session, self._cipher)
         sent: list[str] = []
         for text in texts:
             guarded = await safety.guard_outbound(ctx.conversation.id, text, ctx.language)
-            if not await safety.may_send(ctx.conversation.id, Sender.BOT):
+            if not await safety.may_send(ctx.conversation.id, Sender.BOT, handoff=handoff):
                 logger.info("send_blocked", conversation_id=str(ctx.conversation.id))
                 break
             await self._store_out(messages, ctx, guarded, latency_ms)
@@ -537,6 +550,7 @@ class Orchestrator:
             "line1": draft.line1 or "",
             "landmark": draft.landmark or NO_LANDMARK,
             "pincode": rejected_pincode or draft.pincode or "",
+            "city": ctx.city,
         }
         return render(reply.template, language, **params)
 

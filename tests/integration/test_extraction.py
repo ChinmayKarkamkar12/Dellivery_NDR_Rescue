@@ -49,7 +49,7 @@ async def test_the_llm_reads_intent_day_and_slot(redis: Redis) -> None:
     assert result.completion is not None
     assert result.completion.served_by is not None
     prompt = sent_text(provider)
-    assert "Today is Tuesday." in prompt
+    assert "Today is Tuesday 22 December 2026." in prompt
     assert "could not reach the customer" in prompt
 
 
@@ -102,13 +102,30 @@ async def test_rules_take_over_when_no_llm_answers(redis: Redis) -> None:
 
 
 async def test_an_impossible_reading_is_repaired_then_dropped(redis: Redis) -> None:
-    """A day 30 days away fails validation twice, so the rules' reading is used."""
-    extractor, provider = setup(redis, [reading("reattempt", 30, "evening")])
+    """A day 90 days away fails validation twice, so the rules' reading is used."""
+    extractor, provider = setup(redis, [reading("reattempt", 90, "evening")])
 
     result = await extractor.extract("parso shaam")
 
     assert (result.source, result.day_offset) == ("rules_fallback", 2)
     assert len(provider.calls) == 2  # the answer and one repair
+
+
+async def test_a_day_or_time_the_rules_are_sure_of_beats_the_llm(redis: Redis) -> None:
+    today = date(2026, 12, 22)
+    extractor, _ = setup(redis, [reading("reattempt", 2, "morning")])
+    result = await extractor.extract("kal shaam ko bhej do", today=today)
+    assert (result.source, result.day_offset, result.slot) == ("llm", 1, Slot.EVENING)
+
+    extractor, _ = setup(redis, [reading("reattempt", 1, "evening")])
+    late = await extractor.extract("tomorrow at 10 pm", today=today)
+    assert (late.day_offset, late.slot, late.out_of_hours) == (1, None, True)
+
+
+async def test_the_llm_decides_when_the_rules_find_two_days(redis: Redis) -> None:
+    extractor, _ = setup(redis, [reading("reattempt", 2, None)])
+    result = await extractor.extract("kal nahi to parso bhi chalega", today=date(2026, 12, 22))
+    assert (result.source, result.day_offset) == ("llm", 2)
 
 
 async def test_without_keys_the_rules_answer_everything() -> None:

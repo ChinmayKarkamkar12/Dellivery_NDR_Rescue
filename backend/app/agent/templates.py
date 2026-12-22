@@ -29,14 +29,18 @@ class Template(StrEnum):
     ASK_DAY = "ask_day"
     ASK_SLOT = "ask_slot"
     BAD_DAY = "bad_day"
+    BAD_TIME = "bad_time"
     ASK_ADDRESS = "ask_address"
+    ASK_HOUSE_NUMBER = "ask_house_number"
     ASK_PINCODE = "ask_pincode"
     ASK_LANDMARK = "ask_landmark"
+    LANDMARK_NEEDED = "landmark_needed"
     BAD_PINCODE = "bad_pincode"
     NOT_SERVICEABLE = "not_serviceable"
     # Read-backs
     CONFIRM_REATTEMPT = "confirm_reattempt"
     CONFIRM_ADDRESS = "confirm_address"
+    CONFIRM_ADDRESS_CHECK_PIN = "confirm_address_check_pin"
     CONFIRM_PREPAID = "confirm_prepaid"
     CONFIRM_RTO = "confirm_rto"
     WHAT_TO_CHANGE = "what_to_change"
@@ -140,6 +144,24 @@ TEMPLATES: dict[Template, dict[Language, str]] = {
         HG: "Thanks. 6 digit ka pincode kya hai?",
         TA: "நன்றி. 6 இலக்க பின்கோடு என்ன?",
     },
+    Template.BAD_TIME: {
+        EN: "Sorry, our couriers come only between 9 am and 9 pm. Which time suits you: morning (9 am to 1 pm), afternoon (1 to 5 pm) or evening (5 to 9 pm)?",  # noqa: E501
+        HI: "माफ़ कीजिए, हमारे कूरियर सिर्फ़ सुबह 9 से रात 9 बजे के बीच आते हैं। आपके लिए कौन सा समय ठीक है: सुबह (9 से 1 बजे), दोपहर (1 से 5 बजे) या शाम (5 से 9 बजे)?",  # noqa: E501
+        HG: "Maaf kijiye, humare courier sirf subah 9 se raat 9 baje ke beech aate hain. Aapke liye kaunsa time theek hai: subah (9 se 1 baje), dopahar (1 se 5 baje) ya shaam (5 se 9 baje)?",  # noqa: E501
+        TA: "மன்னிக்கவும், எங்கள் கூரியர் காலை 9 முதல் இரவு 9 மணி வரை மட்டுமே வருவார்கள். உங்களுக்கு எந்த நேரம் வசதி: காலை (9 முதல் 1 மணி), மதியம் (1 முதல் 5 மணி) அல்லது மாலை (5 முதல் 9 மணி)?",  # noqa: E501
+    },
+    Template.ASK_HOUSE_NUMBER: {
+        EN: "Thanks. What is the house or flat number?",
+        HI: "धन्यवाद। मकान या फ्लैट नंबर क्या है?",
+        HG: "Thanks. Ghar ya flat number kya hai?",
+        TA: "நன்றி. வீடு அல்லது பிளாட் எண் என்ன?",
+    },
+    Template.LANDMARK_NEEDED: {
+        EN: "The courier needs a landmark to find you. Is there anything nearby, such as a shop, school, temple, bus stop or ATM?",  # noqa: E501
+        HI: "आप तक पहुँचने के लिए कूरियर को कोई लैंडमार्क चाहिए। क्या पास में कोई दुकान, स्कूल, मंदिर, बस स्टॉप या एटीएम है?",  # noqa: E501
+        HG: "Courier ko aap tak pahunchne ke liye koi landmark chahiye. Kya paas mein koi dukaan, school, mandir, bus stop ya ATM hai?",  # noqa: E501
+        TA: "உங்களைக் கண்டுபிடிக்க கூரியருக்கு ஒரு லேண்ட்மார்க் தேவை. அருகில் கடை, பள்ளி, கோவில், பேருந்து நிறுத்தம் அல்லது ஏடிஎம் ஏதாவது உள்ளதா?",  # noqa: E501
+    },
     Template.ASK_LANDMARK: {
         EN: "Thanks. Is there a landmark near you, such as a shop, school or temple?",
         HI: "धन्यवाद। आपके पास कोई लैंडमार्क है, जैसे कोई दुकान, स्कूल या मंदिर?",
@@ -169,6 +191,12 @@ TEMPLATES: dict[Template, dict[Language, str]] = {
         HI: "पुष्टि के लिए, नया पता है: {line1}, लैंडमार्क: {landmark}, पिनकोड {pincode}। क्या यह सही है? (हाँ/नहीं)",  # noqa: E501
         HG: "Confirm karne ke liye, naya address hai: {line1}, landmark: {landmark}, pincode {pincode}. Kya yeh sahi hai? (haan/nahi)",  # noqa: E501
         TA: "உறுதிப்படுத்த, புதிய முகவரி: {line1}, லேண்ட்மார்க்: {landmark}, பின்கோடு {pincode}. இது சரியா? (ஆம்/இல்லை)",  # noqa: E501
+    },
+    Template.CONFIRM_ADDRESS_CHECK_PIN: {
+        EN: "To confirm, the new address is: {line1}, landmark: {landmark}, pincode {pincode}. Please check the pincode: {pincode} doesn't look like a {city} pincode. Is this correct? (yes/no)",  # noqa: E501
+        HI: "पुष्टि के लिए, नया पता है: {line1}, लैंडमार्क: {landmark}, पिनकोड {pincode}। कृपया पिनकोड जाँच लें: {pincode} {city} का पिनकोड नहीं लगता। क्या यह सही है? (हाँ/नहीं)",  # noqa: E501
+        HG: "Confirm karne ke liye, naya address hai: {line1}, landmark: {landmark}, pincode {pincode}. Pincode ek baar check kar lijiye: {pincode} {city} ka pincode nahi lagta. Kya yeh sahi hai? (haan/nahi)",  # noqa: E501
+        TA: "உறுதிப்படுத்த, புதிய முகவரி: {line1}, லேண்ட்மார்க்: {landmark}, பின்கோடு {pincode}. பின்கோடை ஒருமுறை சரிபார்க்கவும்: {pincode} {city} பின்கோடு போலத் தெரியவில்லை. இது சரியா? (ஆம்/இல்லை)",  # noqa: E501
     },
     Template.CONFIRM_PREPAID: {
         EN: "To confirm: you'd like to pay {amount} online instead of cash. You'll get a payment link by SMS. Shall I switch it? (yes/no)",  # noqa: E501
