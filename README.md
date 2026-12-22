@@ -2,7 +2,7 @@
 
 A chat agent that rescues failed cash-on-delivery orders. It takes non-delivery reports (NDRs) from a transport management system, agrees a next step with the customer in English, Hindi, Hinglish or Tamil, and writes the outcome back.
 
-**Status:** early build. The project skeleton, health checks, database layer, TMS client and NDR ingestion exist.
+**Status:** early build. The project skeleton, health checks, database layer, TMS client, NDR ingestion and LLM router exist.
 
 ## Run it
 
@@ -41,6 +41,8 @@ uv run --env-file .env alembic upgrade head
 | Load pilot data from `data/` | `uv run --env-file .env python scripts/seed.py` |
 | Check the client against the TMS sandbox | `uv run --env-file .env python scripts/verify_tms.py` (creates a key in `.env` if there is none) |
 | Check the running worker against the TMS sandbox | `uv run --env-file .env python scripts/verify_ingestion.py` (15 minutes, creates test NDRs) |
+| Check the LLM router against the real providers | `uv run --env-file .env python scripts/verify_llm.py --calls 100` (`--bad-key-first` proves failover; uses `data/`) |
+| Accuracy of the rules-only reading on the pilot samples | `uv run python scripts/check_rules.py` |
 | Lint, format, types | `uv run ruff check`, `uv run ruff format`, `uv run mypy` |
 | Frontend checks | `pnpm --dir frontend lint`, `typecheck`, `test`, `build` |
 
@@ -52,6 +54,14 @@ Stop the `web`, `frontend` or `worker` container before running the same thing o
 - Every 30 minutes it sweeps the whole list, last page first, in case something was missed. Progress is saved after each page.
 - A webhook (`POST /api/webhooks/tms/<TMS_WEBHOOK_TOKEN>`) makes it look straight away. The TMS doesn't sign webhooks, so their content is ignored.
 - Each NDR opens exactly one conversation, with a priority from its value, attempt number and reason.
+
+## How messages are understood
+
+- Rules read what must never depend on an LLM: yes/no answers, pincodes, and the address itself. A plain "yes" or a bare pincode never reaches an LLM.
+- Everything else goes to an LLM, which only classifies the intent and reads the day and time slot into a fixed schema. Code decides what happens next.
+- The LLM sees masked text: phone numbers, emails, long numbers and anything shaped like an address are hidden first.
+- Calls try every Gemini key in turn, then OpenRouter's free models, within 2.5 s per attempt and 6 s per turn. A key that hits a rate limit, runs out of daily quota or fails authentication is skipped by every process until it recovers. If nothing answers in time, the rules' reading is used, so a conversation never stalls.
+- Every attempt is stored in `llm_calls` with a label for the key, never the key itself.
 
 ## Data protection
 

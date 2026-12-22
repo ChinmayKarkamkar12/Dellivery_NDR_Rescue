@@ -8,6 +8,9 @@ x-backend-env: &backend-env
   # LOCAL ONLY. Staging and production refuse to start with these two keys.
   PII_ENCRYPTION_KEY: TE9DQUwtT05MWS1uZXZlci11c2UtaW4tcHJvZC0wMDA=
   PII_HASH_KEY: LOCAL-ONLY-hash-key-never-use-in-production
+  # Read from .env. Without them every turn uses the rules-only replies.
+  GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
+  OPENROUTER_API_KEYS: ${OPENROUTER_API_KEYS:-}
 
 services:
   postgres:
