@@ -330,17 +330,22 @@ class OptOutRepository:
         self._cipher = cipher
 
     async def add(self, tms_account_id: int, phone: str) -> None:
+        await self.add_hash(tms_account_id, self._cipher.phone_hash(phone))
+
+    async def add_hash(self, tms_account_id: int, phone_hash: str) -> None:
         await self._session.execute(
             insert(OptOut)
-            .values(tms_account_id=tms_account_id, phone_hash=self._cipher.phone_hash(phone))
+            .values(tms_account_id=tms_account_id, phone_hash=phone_hash)
             .on_conflict_do_nothing(index_elements=["tms_account_id", "phone_hash"])
         )
 
     async def is_opted_out(self, tms_account_id: int, phone: str) -> bool:
+        return await self.is_hash_opted_out(tms_account_id, self._cipher.phone_hash(phone))
+
+    async def is_hash_opted_out(self, tms_account_id: int, phone_hash: str) -> bool:
         found = await self._session.scalar(
             select(OptOut.id).where(
-                OptOut.tms_account_id == tms_account_id,
-                OptOut.phone_hash == self._cipher.phone_hash(phone),
+                OptOut.tms_account_id == tms_account_id, OptOut.phone_hash == phone_hash
             )
         )
         return found is not None
