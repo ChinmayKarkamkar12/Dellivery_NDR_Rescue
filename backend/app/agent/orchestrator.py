@@ -420,7 +420,9 @@ class Orchestrator:
         try:
             async with session.begin_nested():
                 await OutboxRepository(session, self._cipher).enqueue(
-                    idempotency_key=idempotency_key(ctx.shipment.awb, ctx.ndr.attempt_no, command),
+                    idempotency_key=idempotency_key(
+                        ctx.shipment.tms_account_id, ctx.shipment.awb, ctx.ndr.attempt_no, command
+                    ),
                     ndr_event_id=ctx.ndr.id,
                     conversation_id=conversation.id,
                     action=command.action,

@@ -128,8 +128,12 @@ class OptOutCustomer(Command):
         return shipment.opted_out
 
 
-def idempotency_key(awb: str, attempt_no: int, command: Command) -> str:
-    """The same decision for the same NDR attempt always gives the same key."""
-    parts = [awb, attempt_no, command.action.value, command.body()]
+def idempotency_key(tms_account_id: int, awb: str, attempt_no: int, command: Command) -> str:
+    """The same decision for the same NDR attempt always gives the same key.
+
+    Scoped to the TMS account: two accounts can hold the same AWB, and the outbox keys are unique
+    across all of them.
+    """
+    parts = [tms_account_id, awb, attempt_no, command.action.value, command.body()]
     canonical = json.dumps(parts, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()

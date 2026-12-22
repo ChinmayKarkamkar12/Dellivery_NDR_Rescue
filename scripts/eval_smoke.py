@@ -7,8 +7,9 @@ an NDR, talks through the hooks exactly as a grader would, and reads the shipmen
 the TMS to check the write. Adds a STOP and an abusive conversation. Exits 1 on any failure.
 The app must run with EVAL_HOOKS_ENABLED=true. About 100 TMS calls, paced under 30 a minute.
 
-The sandbox gives every NDR it creates the same phone number, and an opt-out covers all of a
-customer's parcels. So the abuse cases run on a second key, and each STOP on a key of its own.
+Everything runs on one key, as a grader might. The sandbox gives every NDR it creates the same
+phone number, so the STOP and abuse cases run first: the rest then prove that an opt-out covers
+only its own parcel.
 """
 
 import argparse
@@ -254,25 +255,18 @@ async def main(base_url: str, gap_s: float) -> int:
                     (language, "CUSTOMER_NOT_REACHABLE", "stop", [say["stop"], say["yes"]],
                      expect_opt_out)
                 )  # fmt: skip
-        abuse = [plan for plan in closing if plan[2] == "abuse"]
-        stops = [[plan] for plan in closing if plan[2] == "stop"]  # one key each
-        for group in (plans, abuse, *stops):
-            tenant = await tms_call(
-                tms, pacer, "POST", "/v1/sandbox/tenants", json={"name": "smoke"}
-            )
-            key = tenant["api_key"]
-            tms.headers["Authorization"] = f"Bearer {key}"
-            for language, reason, label, turns, check in group:
-                name = f"{language:8} {reason:26} {label}"
-                try:
-                    result = await run_case(
-                        app, tms, pacer, key, reason, language, turns, check, name
-                    )
-                except (httpx.HTTPError, RuntimeError, KeyError) as error:
-                    result = Result(name, False, type(error).__name__)
-                results.append(result)
-                mark = "ok  " if result.ok else "FAIL"
-                print(f"{mark} {name} {result.detail}", flush=True)
+        tenant = await tms_call(tms, pacer, "POST", "/v1/sandbox/tenants", json={"name": "smoke"})
+        key = tenant["api_key"]
+        tms.headers["Authorization"] = f"Bearer {key}"
+        for language, reason, label, turns, check in closing + plans:
+            name = f"{language:8} {reason:26} {label}"
+            try:
+                result = await run_case(app, tms, pacer, key, reason, language, turns, check, name)
+            except (httpx.HTTPError, RuntimeError, KeyError) as error:
+                result = Result(name, False, type(error).__name__)
+            results.append(result)
+            mark = "ok  " if result.ok else "FAIL"
+            print(f"{mark} {name} {result.detail}", flush=True)
 
     latencies = [ms for r in results for ms in r.latencies_ms]
     passed = sum(r.ok for r in results)

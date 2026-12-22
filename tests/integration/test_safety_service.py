@@ -91,9 +91,10 @@ async def test_after_opt_out_nothing_more_is_sent(
         assert not await safety.may_send(conversation.id, sender)
 
 
-async def test_opt_out_covers_the_customers_other_parcels(
+async def test_opt_out_leaves_the_customers_other_parcels_alone(
     session: AsyncSession, cipher: PiiCipher, account: int
 ) -> None:
+    # Per shipment, like the TMS: the sandbox gives every NDR it makes the same phone.
     phone = "9811111111"
     first = await conversation_for(
         session, cipher, account, 3, customer={"name": "Test One", "phone": phone}
@@ -101,15 +102,43 @@ async def test_opt_out_covers_the_customers_other_parcels(
     second = await conversation_for(
         session, cipher, account, 4, customer={"name": "Test One", "phone": phone}
     )
-    other = await conversation_for(session, cipher, account, 5)
     await open_conversation(session, first)
     safety = SafetyService(session, cipher)
 
     await safety.opt_out(first.id)
 
-    assert await safety.is_opted_out(second.id)  # same phone, still NEW
-    assert not await safety.may_send(second.id, Sender.BOT)
-    assert await safety.may_send(other.id, Sender.BOT)
+    assert await safety.is_opted_out(first.id)
+    assert not await safety.is_opted_out(second.id)  # same phone, another parcel
+    assert await safety.may_send(second.id, Sender.HUMAN)
+    second.state = ConversationState.COLLECTING
+    await session.flush()
+    assert await safety.may_send(second.id, Sender.BOT)
+
+
+async def test_opt_out_covers_later_attempts_of_the_same_parcel(
+    session: AsyncSession, cipher: PiiCipher, account: int
+) -> None:
+    first = await conversation_for(session, cipher, account, 8)
+    await open_conversation(session, first)
+    safety = SafetyService(session, cipher)
+    await safety.opt_out(first.id)
+    shipment = await session.get(Shipment, first.shipment_id)
+    assert shipment is not None and shipment.opted_out_at is not None
+
+    await NdrRepository(session, cipher).ingest(
+        account, [ndr_event(8, ndr_id="NDR8-2", attempt_no=2)]
+    )
+    later = (
+        await session.scalars(
+            select(Conversation).where(
+                Conversation.shipment_id == first.shipment_id, Conversation.id != first.id
+            )
+        )
+    ).one()
+
+    assert await safety.is_opted_out(later.id)  # still NEW, never opened
+    for sender in (Sender.BOT, Sender.HUMAN):
+        assert not await safety.may_send(later.id, sender)
 
 
 async def test_opt_out_works_even_after_the_outcome(

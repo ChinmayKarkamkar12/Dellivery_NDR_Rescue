@@ -13,7 +13,6 @@ from app.db.models import Base, Conversation, NdrEvent, OutboxEntry, Shipment, T
 from app.db.repositories import (
     ConversationRepository,
     NdrRepository,
-    OptOutRepository,
     OutboxRepository,
     TimelineRepository,
     TmsAccountRepository,
@@ -182,18 +181,6 @@ async def test_timeline_pages_in_order(session: AsyncSession, conversation: Conv
     first = await timeline.for_shipment(conversation.shipment_id, limit=2)
     rest = await timeline.for_shipment(conversation.shipment_id, after_id=first[-1].id)
     assert [event.data for event in rest] == [{"n": 1}]
-
-
-async def test_opt_out_covers_any_phone_format_within_one_account(
-    session: AsyncSession, cipher: PiiCipher, account: int
-) -> None:
-    other = await TmsAccountRepository(session, cipher).get_or_create("key-2", "Other")
-    opt_outs = OptOutRepository(session, cipher)
-    await opt_outs.add(account, "9876543210")
-    await opt_outs.add(account, "+91 98765 43210")
-    assert await opt_outs.is_opted_out(account, "09876543210")
-    assert not await opt_outs.is_opted_out(account, "9876543211")
-    assert not await opt_outs.is_opted_out(other, "9876543210")
 
 
 async def test_recent_conversations_page_without_gaps_and_use_the_index(

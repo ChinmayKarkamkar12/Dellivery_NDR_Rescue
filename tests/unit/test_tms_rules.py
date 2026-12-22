@@ -49,17 +49,19 @@ def test_a_naive_time_is_refused() -> None:
 
 def test_idempotency_key_is_stable_and_specific() -> None:
     booking = Reattempt(date=date(2026, 12, 22), slot=Slot.EVENING)
-    key = idempotency_key("AWB1", 1, booking)
+    key = idempotency_key(7, "AWB1", 1, booking)
     # A fixed value: changing how keys are built would break retries across a deploy.
-    assert key == "a960b807bed9a7c6ce74feb9485c382fced4ceaeda8680c0c7a43bc60a33f313"
+    assert key == "6b4d7cb04583683cddce4c81bec0310521f89d9bfa7ae12a755d9b4eb5d10dd2"
     others = [
-        idempotency_key("AWB2", 1, booking),
-        idempotency_key("AWB1", 2, booking),
-        idempotency_key("AWB1", 1, booking.model_copy(update={"slot": Slot.MORNING})),
-        idempotency_key("AWB1", 1, SwitchToPrepaid()),
-        idempotency_key("AWB1", 1, OptOutCustomer()),
+        idempotency_key(7, "AWB2", 1, booking),
+        idempotency_key(7, "AWB1", 2, booking),
+        idempotency_key(7, "AWB1", 1, booking.model_copy(update={"slot": Slot.MORNING})),
+        idempotency_key(7, "AWB1", 1, SwitchToPrepaid()),
+        idempotency_key(7, "AWB1", 1, OptOutCustomer()),
+        # Another TMS account may have the same AWB: its write must not be taken as a repeat.
+        idempotency_key(8, "AWB1", 1, booking),
     ]
-    assert len({key, *others}) == 6
+    assert len({key, *others}) == 7
 
 
 @pytest.mark.parametrize("pincode", ["41102", "4110211", "011021", "abcdef"])

@@ -9,7 +9,7 @@
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.states import can_transition, transition
@@ -18,7 +18,7 @@ from app.core.logging import get_logger
 from app.core.security import PiiCipher
 from app.db.enums import ConversationState, Language, Sender, TimelineEventType
 from app.db.models import Conversation, NdrEvent, Shipment
-from app.db.repositories import OptOutRepository, OutboxRepository, TimelineRepository
+from app.db.repositories import OutboxRepository, TimelineRepository
 from app.safety import guard
 from app.tms.commands import OptOutCustomer, idempotency_key
 
@@ -39,7 +39,6 @@ class SafetyService:
     def __init__(self, session: AsyncSession, cipher: PiiCipher) -> None:
         self._session = session
         self._cipher = cipher
-        self._opt_outs = OptOutRepository(session, cipher)
         self._timeline = TimelineRepository(session)
 
     async def _load(self, conversation_id: uuid.UUID, lock: bool = False) -> _Loaded:
@@ -58,10 +57,8 @@ class SafetyService:
         loaded = await self._load(conversation_id)
         if loaded.conversation.state is ConversationState.OPTED_OUT:
             return True
-        # By phone, so an opt-out also covers this customer's other parcels.
-        return await self._opt_outs.is_hash_opted_out(
-            loaded.shipment.tms_account_id, loaded.shipment.phone_hash
-        )
+        # Per shipment, so it also covers this parcel's later delivery attempts.
+        return loaded.shipment.opted_out_at is not None
 
     async def may_send(self, conversation_id: uuid.UUID, sender: Sender) -> bool:
         if await self.is_opted_out(conversation_id):
@@ -79,10 +76,13 @@ class SafetyService:
             return None  # confirmed once already: send nothing more
         conversation.state = transition(conversation.state, ConversationState.OPTED_OUT)
         conversation.reminder_due_at = None
-        await self._opt_outs.add_hash(shipment.tms_account_id, shipment.phone_hash)
+        if shipment.opted_out_at is None:
+            shipment.opted_out_at = await self._session.scalar(select(func.now()))
         command = OptOutCustomer()
         await OutboxRepository(self._session, self._cipher).enqueue(
-            idempotency_key=idempotency_key(shipment.awb, loaded.ndr.attempt_no, command),
+            idempotency_key=idempotency_key(
+                shipment.tms_account_id, shipment.awb, loaded.ndr.attempt_no, command
+            ),
             ndr_event_id=loaded.ndr.id,
             conversation_id=conversation.id,
             action=command.action,

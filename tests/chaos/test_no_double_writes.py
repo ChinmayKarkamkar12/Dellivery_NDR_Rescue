@@ -34,7 +34,7 @@ async def test_exactly_one_write_per_decision(redis: Redis, dedupe: bool) -> Non
 
         fake = FakeTms(1, dedupe=dedupe, now=lambda: NOW)
         tms = Harness(redis, fake, choose)
-        key = idempotency_key("AWB1", 1, BOOKING)
+        key = idempotency_key(1, "AWB1", 1, BOOKING)
         maybe_sent = False
         calls = 0
         while True:  # what the outbox worker will do

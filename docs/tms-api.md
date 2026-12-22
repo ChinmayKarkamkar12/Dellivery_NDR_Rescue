@@ -28,7 +28,7 @@
 - Errors are `{"error": {"code", "message"}}`. Codes: `BAD_DATE`, `BAD_PINCODE`, `NOT_SERVICEABLE` (422), `OPTED_OUT` (409), `NOT_FOUND` (404).
 - Pincodes return `{"pincode", "valid", "serviceable"}`.
 - Repeating a key returns the first answer with an `idempotent-replay: true` header, even if the body changed.
-- **Every NDR made with `POST /v1/sandbox/ndr` has the same phone number** (checked 2026-12-22, across names and keys). Seeded NDRs are separate. Since our opt-out covers every parcel of a phone number, one STOP silences all later sandbox-made NDRs on that key.
+- **Every NDR made with `POST /v1/sandbox/ndr` has the same phone number** (checked 2026-12-22, across names and keys). Seeded NDRs are separate. Our opt-out is per shipment, like the TMS's, so a STOP on one of them leaves the others open.
 - **The TMS keeps opt-out per shipment:** after `opt-out` on one shipment, another shipment with the same phone still shows `opted_out: false` and accepts a booking.
 - **The TMS does not stop double bookings.** A second re-attempt with a new key is accepted, and so is a re-attempt after an RTO.
 

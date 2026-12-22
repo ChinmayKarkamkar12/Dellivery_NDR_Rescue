@@ -142,6 +142,9 @@ class Shipment(BigIntId, CreatedAt, Base):
     preferred_language: Mapped[Language | None]
     items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     tms_status: Mapped[str | None]  # the TMS's own value, unknown until first read
+    # Set when the customer sends STOP on any of this parcel's conversations. Per shipment, like
+    # the TMS: their other parcels are unaffected.
+    opted_out_at: Mapped[datetime | None]
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
 
@@ -255,14 +258,6 @@ class TimelineEvent(BigIntId, CreatedAt, Base):
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("conversations.id"))
     type: Mapped[TimelineEventType]
     data: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'"))
-
-
-class OptOut(BigIntId, CreatedAt, Base):
-    __tablename__ = "opt_outs"
-    __table_args__ = (UniqueConstraint("tms_account_id", "phone_hash"),)
-
-    tms_account_id: Mapped[int] = mapped_column(ForeignKey("tms_accounts.id"))
-    phone_hash: Mapped[str] = mapped_column(String(64))
 
 
 class LlmCall(BigIntId, CreatedAt, Base):

@@ -80,7 +80,7 @@ async def queue(setup: Setup, cipher: PiiCipher, command: Command) -> uuid.UUID:
         ).one()
         conversation.state = ConversationState.WRITING_BACK
         await OutboxRepository(session, cipher).enqueue(
-            idempotency_key=idempotency_key(event.awb, 1, command),
+            idempotency_key=idempotency_key(account, event.awb, 1, command),
             ndr_event_id=conversation.ndr_event_id,
             conversation_id=conversation.id,
             action=command.action,

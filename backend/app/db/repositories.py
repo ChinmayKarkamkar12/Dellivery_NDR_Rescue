@@ -27,7 +27,6 @@ from app.db.models import (
     LlmCall,
     Message,
     NdrEvent,
-    OptOut,
     OutboxEntry,
     Outcome,
     Shipment,
@@ -332,33 +331,6 @@ class TimelineRepository:
             .limit(limit)
         )
         return rows.all()
-
-
-class OptOutRepository:
-    def __init__(self, session: AsyncSession, cipher: PiiCipher) -> None:
-        self._session = session
-        self._cipher = cipher
-
-    async def add(self, tms_account_id: int, phone: str) -> None:
-        await self.add_hash(tms_account_id, self._cipher.phone_hash(phone))
-
-    async def add_hash(self, tms_account_id: int, phone_hash: str) -> None:
-        await self._session.execute(
-            insert(OptOut)
-            .values(tms_account_id=tms_account_id, phone_hash=phone_hash)
-            .on_conflict_do_nothing(index_elements=["tms_account_id", "phone_hash"])
-        )
-
-    async def is_opted_out(self, tms_account_id: int, phone: str) -> bool:
-        return await self.is_hash_opted_out(tms_account_id, self._cipher.phone_hash(phone))
-
-    async def is_hash_opted_out(self, tms_account_id: int, phone_hash: str) -> bool:
-        found = await self._session.scalar(
-            select(OptOut.id).where(
-                OptOut.tms_account_id == tms_account_id, OptOut.phone_hash == phone_hash
-            )
-        )
-        return found is not None
 
 
 class LlmCallRepository:

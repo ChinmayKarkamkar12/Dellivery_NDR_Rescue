@@ -135,7 +135,7 @@ async def verify(writes: int) -> bool:
         results: Counter[str] = Counter()
         for awb in awbs[:writes]:
             command = Reattempt(date=day, slot=Slot.EVENING, note=f"check {uuid.uuid4().hex[:8]}")
-            key = idempotency_key(awb, 1, command)
+            key = idempotency_key(0, awb, 1, command)  # one account in this script
             maybe_sent = False
             for _ in range(20):
                 try:

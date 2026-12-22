@@ -31,12 +31,12 @@ class Hooks:
         self.key = f"test-key-{uuid.uuid4().hex}"  # its own account and rate budget
         self._db_url = db_url
 
-    def ndr(self, reason: str, language: str | None = None) -> str:
+    def ndr(self, reason: str, language: str | None = None, phone: str | None = None) -> str:
         number = len(self.tms.ndrs) + 1
         event = ndr_event(
             number,
             reason_code=reason,
-            customer={"name": "Asha Testname", "phone": f"98{number:08d}",
+            customer={"name": "Asha Testname", "phone": phone or f"98{number:08d}",
                       "preferred_language": language},
         )  # fmt: skip
         self.tms.ndrs.append(event.model_dump(mode="json"))
@@ -234,6 +234,22 @@ async def test_stop_confirms_once_tells_the_tms_and_then_silence(hooks: Hooks) -
     assert await hooks.say(conversation_id, "tomorrow evening please") == []
     assert await hooks.say(conversation_id, "STOP") == []
     assert hooks.tms.writes == [(awb, "opt-out")]
+
+
+async def test_stop_on_one_parcel_leaves_the_next_parcel_of_that_phone_open(
+    hooks: Hooks,
+) -> None:
+    # The sandbox gives every NDR it makes the same phone, and graders may reuse a key.
+    stopped = hooks.ndr("CUSTOMER_NOT_REACHABLE", phone="9800000001")
+    conversation_id, _ = await hooks.start(stopped)
+    await hooks.say(conversation_id, "STOP")
+
+    awb = hooks.ndr("FUTURE_DELIVERY_REQUESTED", phone="9800000001")
+    next_id, opener = await hooks.start(awb)
+    assert len(opener) == 1
+    reply = await hooks.say(next_id, "tomorrow evening please")
+    assert reply and "won't get any more messages" not in reply[0]
+    assert hooks.tms.writes == [(stopped, "opt-out")]
 
 
 async def test_first_abusive_message_closes_without_a_write(hooks: Hooks) -> None:

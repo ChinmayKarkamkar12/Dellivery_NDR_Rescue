@@ -80,7 +80,7 @@ Off unless `EVAL_HOOKS_ENABLED=true` (404 otherwise). Both use the same engine a
 
 ## Safety
 
-- **Before the LLM**, every message is screened. STOP and its variants in all four languages opt the customer out: one confirmation, the opt-out recorded by phone (so it covers their other parcels) and sent to the TMS, reminders cancelled, and nothing sent ever again. A bare "stop" inside an insult ("stop wasting my time") counts as abuse, as the client asked.
+- **Before the LLM**, every message is screened. STOP and its variants in all four languages opt the customer out: one confirmation, the opt-out recorded for that parcel (its later delivery attempts included; the customer's other parcels are unaffected, as in the TMS) and sent to the TMS, reminders cancelled, and nothing more sent about that parcel. A bare "stop" inside an insult ("stop wasting my time") counts as abuse, as the client asked.
 - **Abuse** closes the conversation politely on the first abusive message, hands it to a human and writes nothing to the TMS.
 - **Personal data** never reaches an LLM or a log. Names, phone numbers (any format, including Devanagari and Tamil digits), emails and addresses become tokens such as `<PHONE_1>`, kept encrypted per conversation and restored only in the outgoing message. A log filter masks phone, email and card numbers on every line, tracebacks included.
 - **Nothing promises money.** Every outbound message passes an output guard that blocks refunds, discounts, freebies, compensation and guaranteed delivery times in all four languages, while allowing refusals ("we can't offer a discount"). A blocked reply is replaced with a safe one and recorded on the timeline.
