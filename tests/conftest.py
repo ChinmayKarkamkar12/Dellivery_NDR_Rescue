@@ -31,6 +31,9 @@ def settings() -> Settings:
         redis_url=SecretStr(os.getenv("TEST_REDIS_URL", "redis://127.0.0.1:6379/1")),
         pii_encryption_key=SecretStr(Fernet.generate_key().decode()),
         pii_hash_key=SecretStr("test-hash-key-that-is-long-enough-1234"),
+        # Never a real LLM in tests, whatever .env holds.
+        gemini_api_keys=None,
+        openrouter_api_keys=None,
     )
 
 

@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     # Part of the webhook URL we give the TMS. Webhooks are off without it.
     tms_webhook_token: SecretStr | None = Field(default=None, min_length=32)
     log_level: LogLevel = LogLevel.INFO
+    # The grader's hooks under /api/eval. Off unless asked for: they accept any TMS key.
+    eval_hooks_enabled: bool = False
     readiness_timeout_s: float = Field(default=2.0, gt=0, le=10)
 
     # LLM. Keys are comma-separated; with none at all, every turn uses the rules-only replies.
@@ -52,14 +54,15 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     # Sent as thinkingConfig.thinkingLevel; "default" sends no setting and lets the model choose.
     gemini_thinking_level: str = "minimal"
-    # Tried in this order inside one OpenRouter request.
-    openrouter_models: str = (
-        "nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free,z-ai/glm-5.3:free"
-    )
+    # Tried in this order inside one OpenRouter request. Only models that let reasoning be
+    # turned off: one that doesn't (z-ai/glm-5.3) fails the whole request with a 400.
+    openrouter_models: str = "nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free"
     # Measured: a flash-lite answer that hasn't come in 2.5 s rarely comes at all, so the
     # time is better spent on the next provider.
     llm_attempt_timeout_s: float = Field(default=2.5, gt=0, le=30)
-    llm_turn_budget_s: float = Field(default=6.0, gt=0, le=60)
+    # Keeps an LLM turn under 3 s: when Gemini is slow, the rules answer instead of waiting
+    # for a second provider. Measured live on 2026-12-22.
+    llm_turn_budget_s: float = Field(default=2.8, gt=0, le=60)
     # USD per million tokens, at list price. Free-tier calls cost nothing, but recording the
     # list price shows what the same traffic would cost on a paid plan.
     gemini_price_input_per_m: Decimal = Field(default=Decimal("0.30"), ge=0)

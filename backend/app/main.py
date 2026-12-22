@@ -1,10 +1,14 @@
 """Application factory. Run with: uvicorn app.main:create_app --factory"""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
+import httpx
 from fastapi import FastAPI
 
+from app.agent.runtime import build_runtime
+from app.api import eval as eval_hooks
 from app.api import health, webhooks
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging
@@ -14,7 +18,13 @@ from app.core.security import PiiCipher
 from app.core.settings import Environment, Settings, get_settings
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    tms_transport: httpx.AsyncBaseTransport | None = None,
+    now: Callable[[], datetime] | None = None,
+) -> FastAPI:
+    """`tms_transport` and `now` are for tests only."""
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
@@ -25,7 +35,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.sessions = create_session_factory(app.state.engine)
         app.state.redis = create_redis(settings)
         try:
-            yield
+            async with build_runtime(
+                settings,
+                app.state.sessions,
+                app.state.redis,
+                app.state.cipher,
+                tms_transport=tms_transport,
+                now=now or (lambda: datetime.now(UTC)),
+            ) as runtime:
+                app.state.orchestrator = runtime.orchestrator
+                yield
         finally:
             await app.state.redis.aclose()
             await app.state.engine.dispose()
@@ -41,4 +60,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
     app.include_router(health.router)
     app.include_router(webhooks.router)
+    if settings.eval_hooks_enabled:
+        app.include_router(eval_hooks.router)
     return app

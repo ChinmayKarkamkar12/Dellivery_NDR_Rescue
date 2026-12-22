@@ -11,6 +11,7 @@ x-backend-env: &backend-env
   # Read from .env. Without them every turn uses the rules-only replies.
   GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
   OPENROUTER_API_KEYS: ${OPENROUTER_API_KEYS:-}
+  EVAL_HOOKS_ENABLED: ${EVAL_HOOKS_ENABLED:-false}
 
 services:
   postgres:
