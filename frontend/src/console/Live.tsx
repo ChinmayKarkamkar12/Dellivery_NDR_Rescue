@@ -249,7 +249,7 @@ export function Live() {
         )}
       </div>
 
-      <div className="overflow-x-auto rounded-[var(--radius-card)] border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         {failed ? (
           <Notice>Could not load conversations: {failed}</Notice>
         ) : !page ? (

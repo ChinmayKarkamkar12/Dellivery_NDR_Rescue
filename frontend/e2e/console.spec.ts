@@ -123,3 +123,20 @@ test("a brand setting applies to the next message", async ({ page, browser }) =>
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form.getByRole("status")).toContainText("Saved");
 });
+
+test("the console fits a phone screen", async ({ browser }) => {
+  const chat = await customer(browser); // one row in the list
+  const phone = await browser.newContext({ ...devices["Pixel 7"] });
+  const page = await phone.newPage();
+  await page.goto("http://127.0.0.1:4173/console");
+  await page.getByLabel("Password").fill("e2e-console-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("link", { name: chat.awb })).toBeVisible();
+
+  // A phone browser widens its layout to fit anything that sticks out.
+  const width = devices["Pixel 7"].viewport.width;
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  await page.screenshot({ path: "test-results/console-phone.png", fullPage: true });
+  await phone.close();
+  await chat.close();
+});

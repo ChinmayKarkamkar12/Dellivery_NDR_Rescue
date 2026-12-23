@@ -216,7 +216,7 @@ export function Conversation({ id }: { id: string }) {
           )}
         </section>
 
-        <div className="flex max-h-[75vh] flex-col gap-4 overflow-y-auto">
+        <div className="flex flex-col gap-4 lg:max-h-[75vh] lg:overflow-y-auto">
           <section className={`${card} p-4`} aria-label="Shipment">
             <div className="mb-2 flex items-center justify-between">
               <h2 className="font-semibold">Shipment</h2>
