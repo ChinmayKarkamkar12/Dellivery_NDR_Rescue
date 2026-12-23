@@ -21,7 +21,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agent import brands
 from app.agent import language as languages
+from app.agent.brand import BrandRules
+from app.agent.brand_templates import render_for
 from app.agent.extraction import Extraction, Extractor
 from app.agent.intents import Intent
 from app.agent.lock import ConversationLock
@@ -42,7 +45,6 @@ from app.agent.templates import (
     amount_label,
     day_label,
     days_label,
-    render,
     slot_label,
 )
 from app.core.logging import get_logger
@@ -134,12 +136,13 @@ class _Context:
     shipment: Shipment
     ndr: NdrEvent
     brand: str
+    rules: BrandRules
     known: KnownPii
     city: str
 
     @property
     def language(self) -> Language:
-        return self.conversation.language or DEFAULT_LANGUAGE
+        return self.rules.language(self.conversation.language or DEFAULT_LANGUAGE)
 
 
 @dataclass(frozen=True)
@@ -342,6 +345,8 @@ class Orchestrator:
                     today=today,
                     pincode_serviceable=serviceable,
                     city=ctx.city,
+                    allowed=ctx.rules.allowed,
+                    max_days=ctx.rules.max_days,
                 )
             )
             decision, write = await self._apply(session, ctx, decision)
@@ -557,13 +562,13 @@ class Orchestrator:
             await self._store_out(session, messages, ctx, guarded, latency_ms)
             sent.append(guarded)
         if sent:
-            self._schedule_reminder(ctx.conversation)
+            self._schedule_reminder(ctx.conversation, ctx.rules)
         return sent
 
-    def _schedule_reminder(self, conversation: Conversation) -> None:
+    def _schedule_reminder(self, conversation: Conversation, rules: BrandRules) -> None:
         """After the bot's message: if it waits for the customer, remind them once later."""
         if conversation.state in _AWAITING_CUSTOMER:
-            delay = timedelta(seconds=self._config.reminder_delay_s)
+            delay = timedelta(seconds=rules.reminder_delay_s or self._config.reminder_delay_s)
             conversation.reminder_due_at = self._now() + delay
         else:
             conversation.reminder_due_at = None
@@ -649,7 +654,7 @@ class Orchestrator:
                 await timeline.append(
                     ctx.shipment.id, TimelineEventType.REMINDER_SENT, {}, conversation_id
                 )
-                self._schedule_reminder(conversation)  # the second silent window
+                self._schedule_reminder(conversation, ctx.rules)  # the second silent window
                 logger.info("reminder_sent", conversation_id=str(conversation_id))
                 return "reminded"
             conversation.state = transition(conversation.state, ConversationState.NO_RESPONSE)
@@ -672,7 +677,7 @@ class Orchestrator:
         params: dict[str, str] = {
             "brand": ctx.brand,
             "amount": amount_label(ctx.shipment.cod_amount_paise),
-            "days": days_label(bookable_days(today), today, language),
+            "days": days_label(bookable_days(today, ctx.rules.max_days), today, language),
             "day": day_label(draft.day, today, language) if draft.day else "",
             "slot": slot_label(draft.slot, language) if draft.slot else "",
             "line1": draft.line1 or "",
@@ -680,14 +685,14 @@ class Orchestrator:
             "pincode": rejected_pincode or draft.pincode or "",
             "city": ctx.city,
         }
-        return render(reply.template, language, **params)
+        return render_for(reply.template, language, ctx.rules, **params)
 
     # Loading
 
     async def _load(self, session: AsyncSession, conversation_id: uuid.UUID) -> _Context:
         row = (
             await session.execute(
-                select(Conversation, Shipment, NdrEvent, Brand.name)
+                select(Conversation, Shipment, NdrEvent, Brand)
                 .join(Shipment, Shipment.id == Conversation.shipment_id)
                 .join(NdrEvent, NdrEvent.id == Conversation.ndr_event_id)
                 .join(Brand, Brand.id == Shipment.brand_id)
@@ -705,7 +710,9 @@ class Orchestrator:
             phone=self._cipher.decrypt(shipment.phone_encrypted),
             address_parts=parts,
         )
-        return _Context(conversation, shipment, ndr, brand, known, shipment.city)
+        rules = brands.rules_of(brand)
+        name = rules.display_name or brand.name
+        return _Context(conversation, shipment, ndr, name, rules, known, shipment.city)
 
 
 __all__ = [

@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agent import brands
 from app.agent.orchestrator import ConversationNotFound, Orchestrator
 from app.agent.policy import Draft
 from app.agent.quick_replies import QuickReply, quick_replies
@@ -80,7 +81,7 @@ class ChatService:
         async with self._sessions() as session:
             row = (
                 await session.execute(
-                    select(Conversation, Shipment.awb, Brand.name, NdrEvent.reason_code)
+                    select(Conversation, Shipment.awb, Brand, NdrEvent.reason_code)
                     .join(Shipment, Shipment.id == Conversation.shipment_id)
                     .join(Brand, Brand.id == Shipment.brand_id)
                     .join(NdrEvent, NdrEvent.id == Conversation.ndr_event_id)
@@ -96,7 +97,8 @@ class ChatService:
             if conversation.draft_encrypted
             else None
         )
-        shown = language or conversation.language or DEFAULT_LANGUAGE
+        rules = brands.rules_of(brand)
+        shown = rules.language(language or conversation.language or DEFAULT_LANGUAGE)
         today = self._now().astimezone(IST).date()
         state = conversation.state
         # While a person is replying, a chip or a Confirm button would reach nobody.
@@ -104,12 +106,14 @@ class ChatService:
         return ChatView(
             conversation_id=conversation_id,
             awb=awb,
-            brand=brand,
+            brand=rules.display_name or brand.name,
             language=conversation.language or DEFAULT_LANGUAGE,
             state=state,
             ended=state in ENDED,
             messages=messages,
-            quick_replies=[] if paused else quick_replies(state, reason, draft, shown, today),
+            quick_replies=[]
+            if paused
+            else quick_replies(state, reason, draft, shown, today, rules),
             confirm=None if paused else self._card(state, draft, shown, today),
         )
 

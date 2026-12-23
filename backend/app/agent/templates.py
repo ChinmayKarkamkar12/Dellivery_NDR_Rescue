@@ -58,6 +58,7 @@ class Template(StrEnum):
     OFF_TOPIC = "off_topic"
     UNCLEAR = "unclear"
     HANDOFF = "handoff"
+    NOT_ALLOWED = "not_allowed"  # the brand has switched that choice off
     REMINDER = "reminder"  # the one nudge after silence
 
 
@@ -289,6 +290,13 @@ TEMPLATES: dict[Template, dict[Language, str]] = {
         HI: "मैं इसे हमारी डिलीवरी सहायता टीम को दे रहा हूँ, वे जल्द ही आपसे संपर्क करेंगे।",
         HG: "Main ise humari delivery support team ko de raha hoon, woh jaldi aapse contact karenge.",  # noqa: E501
         TA: "இதை எங்கள் டெலிவரி உதவிக் குழுவிடம் ஒப்படைக்கிறேன், அவர்கள் விரைவில் உங்களைத் தொடர்புகொள்வார்கள்.",
+    },
+    # {options} lists what the brand allows; see `brand_templates`.
+    Template.NOT_ALLOWED: {
+        EN: "Sorry, that isn't available for this order. You can choose {options}. What would you like?",  # noqa: E501
+        HI: "माफ़ कीजिए, इस ऑर्डर के लिए यह सुविधा उपलब्ध नहीं है। आप इनमें से चुन सकते हैं: {options}। आप क्या चाहेंगे?",  # noqa: E501
+        HG: "Sorry, is order ke liye yeh option available nahi hai. Aap inmein se chun sakte hain: {options}. Aap kya chahenge?",  # noqa: E501
+        TA: "மன்னிக்கவும், இந்த ஆர்டருக்கு அந்த வசதி இல்லை. நீங்கள் தேர்வு செய்யலாம்: {options}. எதை விரும்புகிறீர்கள்?",  # noqa: E501
     },
     Template.REMINDER: {
         EN: "Hi, just checking in about your {brand} order. Reply here when you can and I'll sort out the delivery for you.",  # noqa: E501

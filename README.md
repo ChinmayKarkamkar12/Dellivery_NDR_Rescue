@@ -107,6 +107,12 @@ Off unless `EVAL_HOOKS_ENABLED=true` (404 otherwise). Both use the same engine a
 
 The sign-in is a signed, HttpOnly, SameSite=Strict cookie that lasts 12 hours; changing the password ends every session.
 
+### Brand settings
+
+The console's **Brands** page sets, per brand: the name used in messages, a friendly or formal tone, whether online payment and returns are offered, the languages, how many days ahead can be booked (1 to 3) and the reminder delay. A change applies from the next message, with no deploy, and is logged with who made it.
+
+A choice that is switched off is left out of every message and button, and refused if the customer asks for it; someone who wants to return an order is also marked for a person. A new delivery, an address fix and stopping messages can't be switched off, and English or Hindi must stay on, so no combination leaves a conversation with nothing to offer. New brands start with everything on.
+
 ### Ops endpoints
 
 Off unless `ADMIN_TOKEN` is set (404 otherwise); send `Authorization: Bearer <ADMIN_TOKEN>`.

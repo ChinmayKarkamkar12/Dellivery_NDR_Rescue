@@ -6,6 +6,7 @@ import Console from "./Console";
 import { Conversation } from "./Conversation";
 import { describe as inWords, duration, percent } from "./format";
 import { sortRows } from "./Live";
+import { Brands } from "./Brands";
 import { Bars } from "./Metrics";
 
 afterEach(() => {
@@ -165,4 +166,36 @@ test("says so when the console has no password set on the server", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe(
     "The console is not switched on here.",
   );
+});
+
+test("saving a brand sends only its settings, and says when it applies", async () => {
+  const brand = {
+    id: 7,
+    name: "Kurta Co",
+    display_name: null,
+    tone: "friendly",
+    optional_actions: ["prepaid", "rto"],
+    languages: ["en", "hi", "hinglish", "ta"],
+    max_reattempt_days: 3,
+    reminder_delay_s: null,
+  };
+  const fetch = vi.fn((url: string, _init?: RequestInit) =>
+    url.endsWith("/changes") ? reply({ changes: [] }) : reply({ brands: [brand] }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  render(<Brands />);
+
+  fireEvent.click(await screen.findByLabelText("Paying online instead of cash"));
+  fireEvent.change(screen.getByLabelText("Tone"), { target: { value: "formal" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  await screen.findByText("Saved. It applies from the next message.");
+  const put = fetch.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(put?.[0]).toBe("/api/console/brand-settings/7");
+  const { id: _id, name: _name, ...settings } = brand;
+  expect(JSON.parse(String(put?.[1]?.body))).toEqual({
+    ...settings,
+    tone: "formal",
+    optional_actions: ["rto"],
+  });
 });

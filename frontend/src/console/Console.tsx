@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { navigate, usePath } from "../lib/router";
 import { Alerts } from "./Alerts";
 import { SIGNED_OUT, call } from "./api";
+import { Brands } from "./Brands";
 import { Conversation } from "./Conversation";
 import { Live } from "./Live";
 import { Login } from "./Login";
@@ -12,6 +13,7 @@ const PAGES: [string, string][] = [
   ["/console", "Live"],
   ["/console/metrics", "Metrics"],
   ["/console/alerts", "Alerts"],
+  ["/console/brands", "Brands"],
 ];
 
 export default function Console() {
@@ -36,6 +38,8 @@ export default function Console() {
     <Metrics />
   ) : path === "/console/alerts" ? (
     <Alerts />
+  ) : path === "/console/brands" ? (
+    <Brands />
   ) : (
     <Live />
   );
@@ -44,7 +48,7 @@ export default function Console() {
     <div className="flex min-h-full flex-col md:flex-row">
       <nav
         aria-label="Console"
-        className="flex shrink-0 items-center gap-1 border-b border-slate-200 bg-white p-3 md:w-48 md:flex-col md:items-stretch md:border-r md:border-b-0 dark:border-slate-800 dark:bg-slate-900"
+        className="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-200 bg-white p-3 md:w-48 md:flex-col md:flex-nowrap md:items-stretch md:border-r md:border-b-0 dark:border-slate-800 dark:bg-slate-900"
       >
         <p className="mr-3 font-semibold text-primary md:mb-4 dark:text-teal-300">NDR Rescue</p>
         {PAGES.map(([to, label]) => {

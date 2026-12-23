@@ -131,6 +131,24 @@ export interface Alerts {
   needs_human: number;
 }
 
+export interface Brand {
+  id: number;
+  name: string;
+  display_name: string | null;
+  tone: string;
+  optional_actions: string[];
+  languages: string[];
+  max_reattempt_days: number;
+  reminder_delay_s: number | null;
+}
+
+export interface BrandChange {
+  at: string;
+  by: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+}
+
 export interface Filters {
   brand: string;
   reason_code: string;
@@ -172,12 +190,12 @@ export class ApiError extends Error {
 /** Fired when the session has ended, so the console can show the sign-in page again. */
 export const SIGNED_OUT = "console:signed-out";
 
-export async function call<T>(path: string, body?: unknown): Promise<T> {
+export async function call<T>(path: string, body?: unknown, method = "POST"): Promise<T> {
   const init: RequestInit =
     body === undefined
       ? {}
       : {
-          method: "POST",
+          method,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         };

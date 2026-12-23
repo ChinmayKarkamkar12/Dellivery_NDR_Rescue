@@ -20,6 +20,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent.orchestrator import ConversationNotFound
+from app.console import brands as brands_console
 from app.console import metrics, queries
 from app.console.takeover import NotTakenOver, OptedOut, PromiseBlocked, TakeoverService
 from app.core.security import ConsoleSessions, PiiCipher
@@ -210,6 +211,29 @@ class Brands(BaseModel):
 async def brands(request: Request) -> Brands:
     async with _db(request)() as session:
         return Brands(brands=await queries.brand_names(session))
+
+
+@router.get("/brand-settings")
+async def brand_settings(request: Request) -> dict[str, Any]:
+    async with _db(request)() as session:
+        return {"brands": await brands_console.all_brands(session)}
+
+
+@router.put("/brand-settings/{brand_id}")
+async def change_brand(
+    brand_id: int, body: brands_console.BrandSettings, request: Request, user: User
+) -> dict[str, Any]:
+    """Takes effect on the next message: nothing is cached."""
+    async with _db(request).begin() as session:
+        if not await brands_console.change(session, brand_id, body, user):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown brand")
+    return await brand_settings(request)
+
+
+@router.get("/brand-settings/{brand_id}/changes")
+async def brand_changes(brand_id: int, request: Request) -> dict[str, Any]:
+    async with _db(request)() as session:
+        return {"changes": await brands_console.history(session, brand_id)}
 
 
 # One conversation

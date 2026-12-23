@@ -95,3 +95,31 @@ test("a booking shows live in the list and in the numbers", async ({ page, brows
   await page.screenshot({ path: "test-results/console-conversation.png", fullPage: true });
   await chat.close();
 });
+
+test("a brand setting applies to the next message", async ({ page, browser }) => {
+  await signIn(page);
+  const chat = await customer(browser);
+  const opener = await chat.page.getByRole("list", { name: "Messages" }).innerText();
+  const brand = /about your (.+?) order/.exec(opener)?.[1] ?? "";
+  expect(brand).not.toBe("");
+  await page.getByRole("link", { name: "Brands" }).click();
+  const brands = page.getByRole("combobox", { name: "Brand" });
+  await brands.selectOption({ label: brand });
+  const form = page.getByRole("form", { name: brand });
+  await form.getByLabel("Returning the order").uncheck();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByRole("status")).toContainText("Saved");
+  await expect(form).toContainText("Choices: paying online, returns → paying online");
+  await page.screenshot({ path: "test-results/console-brands.png", fullPage: true });
+
+  await say(chat.page, "I don't want it, return it");
+  await expect(chat.page.getByRole("list", { name: "Messages" })).toContainText(
+    "that isn't available for this order",
+  );
+  await chat.close();
+
+  // Put it back for whoever runs next.
+  await form.getByLabel("Returning the order").check();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByRole("status")).toContainText("Saved");
+});

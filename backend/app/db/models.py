@@ -117,6 +117,20 @@ class Brand(BigIntId, CreatedAt, Base):
     languages: Mapped[list[str]] = mapped_column(
         server_default=text("""'["en","hi","hinglish","ta"]'""")
     )
+    display_name: Mapped[str | None]
+    reminder_delay_s: Mapped[int | None]  # None: the deployment's default
+    max_reattempt_days: Mapped[int] = mapped_column(server_default=text("3"))
+
+
+class BrandConfigChange(BigIntId, CreatedAt, Base):
+    """Who changed a brand's settings, from what to what."""
+
+    __tablename__ = "brand_config_changes"
+
+    brand_id: Mapped[int] = mapped_column(ForeignKey("brands.id"), index=True)
+    changed_by: Mapped[str]
+    before: Mapped[dict[str, Any]]
+    after: Mapped[dict[str, Any]]
 
 
 class Shipment(BigIntId, CreatedAt, Base):

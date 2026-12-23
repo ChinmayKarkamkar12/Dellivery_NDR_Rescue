@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
 from enum import StrEnum
 
+from app.agent.brand import ALL_ACTIONS
 from app.agent.extraction import Extraction
 from app.agent.intents import Intent
 from app.agent.pincodes import fits_city
@@ -121,10 +122,12 @@ class Turn:
     # The TMS's answer for the pincode in this message: None if there is none or it couldn't say.
     pincode_serviceable: bool | None = None
     city: str | None = None  # the shipment's city, to point out a pincode from elsewhere
+    allowed: frozenset[Action] = ALL_ACTIONS  # what the brand offers
+    max_days: int = MAX_DAYS_AHEAD  # how far ahead the brand books
 
 
-def bookable_days(today: date) -> list[date]:
-    days = (today + timedelta(days=offset) for offset in range(MAX_DAYS_AHEAD + 1))
+def bookable_days(today: date, max_days: int = MAX_DAYS_AHEAD) -> list[date]:
+    days = (today + timedelta(days=offset) for offset in range(max_days + 1))
     return [day for day in days if day.weekday() != 6]
 
 
@@ -204,7 +207,7 @@ class _Playbook:
         bad_day = False
         if self.reading.day_offset is not None:
             day = self.turn.today + timedelta(days=self.reading.day_offset)
-            if day in bookable_days(self.turn.today):
+            if day in bookable_days(self.turn.today, self.turn.max_days):
                 draft = replace(draft, day=day)
             else:
                 bad_day = True
@@ -321,7 +324,21 @@ class _Playbook:
 
     # Helpers
 
+    def _refuse(self, action: Action) -> Decision:
+        """The brand doesn't offer this. Someone who wants to return it still needs an answer,
+        so a person is asked to look."""
+        draft = replace(self.draft, action=None, asked=Asked.NOTHING)
+        return Decision(
+            S.COLLECTING,
+            draft,
+            (Reply(Template.NOT_ALLOWED),),
+            needs_human=action is Action.RTO,
+            notes=("not_allowed",),
+        )
+
     def _confirm(self, draft: Draft) -> Decision:
+        if draft.action is not None and draft.action not in self.turn.allowed:
+            return self._refuse(draft.action)
         template = _CONFIRM[draft.action] if draft.action else Template.SAFE_FALLBACK
         if (
             draft.action is Action.ADDRESS_UPDATE
@@ -350,6 +367,8 @@ class _Playbook:
 
     def _complete(self) -> bool:
         draft = self.draft
+        if draft.action not in self.turn.allowed:
+            return False
         match draft.action:
             case Action.REATTEMPT:
                 return draft.day is not None and draft.slot is not None

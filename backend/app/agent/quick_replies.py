@@ -8,8 +8,9 @@ check every chip in every language against `rules.read`.
 from dataclasses import dataclass
 from datetime import date
 
+from app.agent.brand import DEFAULT_RULES, BrandRules
 from app.agent.policy import Asked, Draft, bookable_days
-from app.db.enums import ConversationState, Language, ReasonCode
+from app.db.enums import Action, ConversationState, Language, ReasonCode
 from app.tms.commands import Slot
 
 EN, HI, HG, TA = Language.EN, Language.HI, Language.HINGLISH, Language.TA
@@ -61,6 +62,8 @@ _RETURN = {
     HG: ("Wapas bhejo", "mujhe nahi chahiye, wapas bhej do"),
     TA: ("திருப்பி அனுப்புங்கள்", "எனக்கு வேண்டாம், திருப்பி அனுப்புங்கள்"),
 }
+# Chips that go away when a brand switches the choice off.
+_ACTION_CHIPS = ((Action.PREPAID, _PAY_ONLINE), (Action.RTO, _RETURN))
 # The bot waits for an answer only in these.
 _ASKING = {
     ConversationState.OPENED,
@@ -95,10 +98,19 @@ def quick_replies(
     draft: Draft,
     language: Language,
     today: date,
+    rules: BrandRules = DEFAULT_RULES,
 ) -> list[QuickReply]:
     if state not in _ASKING:
         return []
-    days = bookable_days(today)
+    chips = _chips(reason, draft, language, today, rules.max_days)
+    off = {words[language][1] for action, words in _ACTION_CHIPS if action not in rules.allowed}
+    return [chip for chip in chips if chip.text not in off]
+
+
+def _chips(
+    reason: ReasonCode, draft: Draft, language: Language, today: date, max_days: int
+) -> list[QuickReply]:
+    days = bookable_days(today, max_days)
     # Tomorrow first when it can be booked: today's slots may already have passed.
     soon = [day for day in days if day > today][:2] or days[:1]
     morning_evening = [

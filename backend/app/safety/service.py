@@ -12,12 +12,14 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent import brands
+from app.agent.brand_templates import render_for
 from app.agent.states import can_transition, transition
-from app.agent.templates import Template, render
+from app.agent.templates import DEFAULT_LANGUAGE, Template, render
 from app.core.logging import get_logger
 from app.core.security import PiiCipher
 from app.db.enums import ConversationState, Language, Sender, TimelineEventType
-from app.db.models import Conversation, NdrEvent, Shipment
+from app.db.models import Brand, Conversation, NdrEvent, Shipment
 from app.db.repositories import OutboxRepository, TimelineRepository
 from app.safety import guard
 from app.tms.commands import OptOutCustomer, idempotency_key
@@ -33,6 +35,7 @@ class _Loaded:
     conversation: Conversation
     shipment: Shipment
     ndr: NdrEvent
+    brand: Brand
 
 
 class SafetyService:
@@ -43,15 +46,16 @@ class SafetyService:
 
     async def _load(self, conversation_id: uuid.UUID, lock: bool = False) -> _Loaded:
         query = (
-            select(Conversation, Shipment, NdrEvent)
+            select(Conversation, Shipment, NdrEvent, Brand)
             .join(Shipment, Shipment.id == Conversation.shipment_id)
             .join(NdrEvent, NdrEvent.id == Conversation.ndr_event_id)
+            .join(Brand, Brand.id == Shipment.brand_id)
             .where(Conversation.id == conversation_id)
         )
         if lock:
             query = query.with_for_update(of=Conversation)
-        conversation, shipment, ndr = (await self._session.execute(query)).one()
-        return _Loaded(conversation, shipment, ndr)
+        conversation, shipment, ndr, brand = (await self._session.execute(query)).one()
+        return _Loaded(conversation, shipment, ndr, brand)
 
     async def is_opted_out(self, conversation_id: uuid.UUID) -> bool:
         loaded = await self._load(conversation_id)
@@ -97,7 +101,10 @@ class SafetyService:
         await self._timeline.append(
             shipment.id, TimelineEventType.OPTED_OUT, {"by": "customer"}, conversation.id
         )
-        return render(Template.OPT_OUT_CONFIRMED, conversation.language)
+        rules = brands.rules_of(loaded.brand)
+        return render(
+            Template.OPT_OUT_CONFIRMED, rules.language(conversation.language or DEFAULT_LANGUAGE)
+        )
 
     async def close_for_abuse(self, conversation_id: uuid.UUID) -> str | None:
         """Close politely on the first abusive message and hand it to a human. No TMS write."""
@@ -113,7 +120,10 @@ class SafetyService:
         await self._timeline.append(
             loaded.shipment.id, TimelineEventType.CLOSED, {"reason": "abuse"}, conversation.id
         )
-        return render(Template.ABUSE_CLOSE, conversation.language)
+        rules = brands.rules_of(loaded.brand)
+        return render(
+            Template.ABUSE_CLOSE, rules.language(conversation.language or DEFAULT_LANGUAGE)
+        )
 
     async def guard_outbound(
         self, conversation_id: uuid.UUID, text: str, language: Language | None
@@ -131,4 +141,7 @@ class SafetyService:
             conversation_id,
         )
         log.warning("guard_blocked", conversation_id=str(conversation_id), promises=promises)
-        return render(Template.SAFE_FALLBACK, language)
+        rules = brands.rules_of(loaded.brand)
+        return render_for(
+            Template.SAFE_FALLBACK, rules.language(language or DEFAULT_LANGUAGE), rules
+        )

@@ -10,6 +10,7 @@ the browser tests never touch real data, the real TMS or a real LLM. Playwright 
 import argparse
 import asyncio
 import secrets
+from functools import partial
 
 import uvicorn
 from alembic import command
@@ -20,6 +21,8 @@ from sqlalchemy import make_url
 
 from app.core.settings import Environment, Settings
 from app.main import create_app
+from app.tms import registry
+from app.tms.limiter import LimiterConfig, RateLimiter
 from tests.conftest import database_url
 from tests.fake_tms import FakeTms
 from tests.integration.conftest import _recreate, alembic_config
@@ -61,6 +64,9 @@ def main() -> None:
         uvicorn.run(FakeTms(0).app, host="127.0.0.1", port=args.port, log_level="warning")
         return
     settings = app_settings(args.tms)
+    # The browser tests start many chats at once. The app's own 30-a-minute pacing would make
+    # them queue; it has its own tests, and the fake TMS has no limit.
+    registry.RateLimiter = partial(RateLimiter, config=LimiterConfig(limit=1000))  # type: ignore[attr-defined, assignment]
     asyncio.run(_recreate(DATABASE, create=True))
     asyncio.run(_empty_redis())
     command.upgrade(alembic_config(settings.database_url.get_secret_value()), "head")
