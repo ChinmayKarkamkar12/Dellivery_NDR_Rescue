@@ -146,3 +146,23 @@ test("a rate bar is as long as its rate, not stretched to the biggest row", () =
   rerender(<Bars rows={rows} />);
   expect(bar()).toBe("100%");
 });
+
+test("says so when the console has no password set on the server", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) =>
+      url.endsWith("/login")
+        ? reply({ detail: "Method Not Allowed" }, 405)
+        : reply({ detail: "Not Found" }, 404),
+    ),
+  );
+  window.history.pushState(null, "", "/console");
+  render(<Console />);
+
+  fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "anything" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The console is not switched on here.",
+  );
+});

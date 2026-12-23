@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { call } from "./api";
+import { ApiError, call } from "./api";
 import { card, field, muted, primaryButton } from "./ui";
 
 export function Login({ onSignedIn }: { onSignedIn: (user: string) => void }) {
@@ -16,9 +16,9 @@ export function Login({ onSignedIn }: { onSignedIn: (user: string) => void }) {
       (me) => onSignedIn(me.user),
       (problem: Error) => {
         setBusy(false);
-        setError(
-          problem.message === "Not Found" ? "The console is not switched on here." : problem.message,
-        );
+        // No login route at all (404, or 405 behind the served pages) means no password is set.
+        const off = problem instanceof ApiError && [404, 405].includes(problem.status);
+        setError(off ? "The console is not switched on here." : problem.message);
       },
     );
   };
