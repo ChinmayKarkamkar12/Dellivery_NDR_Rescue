@@ -19,6 +19,10 @@ class TmsUnavailable(TmsError):
     """No usable answer in time. For a write, it was definitely not applied by this call."""
 
 
+class TmsBusy(TmsUnavailable):
+    """Not sent: our own rate limit had no slot in time. Nothing failed; try later."""
+
+
 class TmsWriteUnconfirmed(TmsUnavailable):
     """A write may have been applied. Call again with the same key and maybe_sent=True."""
 

@@ -4,15 +4,28 @@ A chat agent that rescues failed cash-on-delivery orders. It takes non-delivery 
 
 **Live:** https://dellivery-ndr-rescue-qfw5.onrender.com (home page, customer chat demo at `/chat`, ops console at `/console`, eval hooks). The free host sleeps when idle, so the first request after a quiet spell takes about a minute.
 
-**Status:** the conversation engine, eval hooks, write-back, reminders, customer chat, ops console and home page work.
+More: [architecture](docs/architecture.md), [runbook](docs/runbook.md), [accuracy and cost](docs/eval-report.md), [discovery note](docs/discovery.md).
+
+To try it without installing anything, open `/chat` on the live site, pick a reason and a language, and answer as the customer would.
 
 ## Run it
 
 You need Docker.
 
 ```sh
+cp .env.example .env
+curl -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants \
+  -H "Content-Type: application/json" -d '{"name": "local-test"}'
+```
+
+In `.env`, set `TMS_API_KEY` to the `api_key` in the answer, `DEMO_CHAT_ENABLED=true`, and a `CONSOLE_PASSWORD` of 8 or more characters. LLM keys are optional. Then:
+
+```sh
 docker compose up --build
 ```
+
+- Customer chat demo: http://127.0.0.1:5173/chat
+- Ops console: http://127.0.0.1:5173/console (user `ops`)
 
 - Frontend: http://127.0.0.1:5173
 - API docs: http://127.0.0.1:8000/docs
@@ -47,6 +60,7 @@ uv run --env-file .env alembic upgrade head
 | Eval hooks against the real sandbox (app running with `EVAL_HOOKS_ENABLED=true`) | `uv run python scripts/eval_smoke.py --base-url http://127.0.0.1:8000` |
 | Red-team the safety layer against the live LLM | `uv run --env-file .env python scripts/verify_safety.py` (checks what reached the providers and the logs) |
 | Accuracy of the rules-only reading on the pilot samples | `uv run python scripts/check_rules.py` |
+| Load test: 50 customers at once, on the fake TMS (needs Postgres and Redis; starts the rest itself) | `uv run python scripts/load_test.py` with `PYTHONPATH` set to `backend` and the repo root |
 | Extraction accuracy per language on the held-out set (add `--llm` for the live LLM) | `uv run python scripts/check_extraction.py` |
 | The chat and the console in real browser engines, against the app on the fake TMS (starts everything itself) | `pnpm --dir frontend exec playwright test` (first time: `pnpm --dir frontend exec playwright install chromium webkit`) |
 | Write-back on the sandbox with lost write answers: one change per shipment | `uv run --env-file .env python scripts/verify_writeback.py --conversations 30 --lose 0.5` |
@@ -146,6 +160,13 @@ uv run python -m evals.run --show-misses     # rules only: free and repeatable
 - **Personal data** never reaches an LLM or a log. Names, phone numbers (any format, including Devanagari and Tamil digits), emails and addresses become tokens such as `<PHONE_1>`, kept encrypted per conversation and restored only in the outgoing message. A log filter masks phone, email and card numbers on every line, tracebacks included.
 - **Nothing promises money.** Every outbound message passes an output guard that blocks refunds, discounts, freebies, compensation and guaranteed delivery times in all four languages, while allowing refusals ("we can't offer a discount"). A blocked reply is replaced with a safe one and recorded on the timeline.
 - **Customer text is data.** It is quoted in the prompt, can't close the quotes, and the LLM can only answer with a fixed schema.
+
+## Security
+
+- Public endpoints are rate limited; a chat opens only with its signed link.
+- The ops API needs a bearer token or a console session, and is absent when neither is configured.
+- No cross-origin access: the pages and the API share one origin. Responses set a content security policy and forbid framing and referrers.
+- API docs are off in production.
 
 ## Data protection
 

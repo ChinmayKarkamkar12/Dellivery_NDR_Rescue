@@ -13,6 +13,10 @@ x-backend-env: &backend-env
   OPENROUTER_API_KEYS: ${OPENROUTER_API_KEYS:-}
   EVAL_HOOKS_ENABLED: ${EVAL_HOOKS_ENABLED:-false}
   CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:-}
+  # The customer chat demo and the console need a TMS sandbox key.
+  TMS_API_KEY: ${TMS_API_KEY:-}
+  DEMO_CHAT_ENABLED: ${DEMO_CHAT_ENABLED:-true}
+  ADMIN_TOKEN: ${ADMIN_TOKEN:-}
 
 services:
   postgres:
@@ -68,10 +72,8 @@ services:
   worker:
     build: *backend-build
     command: ["python", "-m", "app.workers"]
-    environment:
-      <<: *backend-env
-      # From .env. Without a key the worker stays up but doesn't poll.
-      TMS_API_KEY: ${TMS_API_KEY:-}
+    # Without a TMS key the worker stays up but doesn't poll.
+    environment: *backend-env
     restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }

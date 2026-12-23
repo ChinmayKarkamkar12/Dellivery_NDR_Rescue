@@ -40,11 +40,13 @@ from app.tms.commands import (
 )
 from app.tms.errors import (
     InvalidReattemptDate,
+    TmsBusy,
     TmsError,
     TmsRejected,
     TmsUnavailable,
     TmsWriteUnconfirmed,
 )
+from app.tms.limiter import Priority
 from app.tms.registry import TmsClients
 
 logger = get_logger(__name__)
@@ -145,7 +147,12 @@ class OutboxProcessor:
         try:
             client = await self._clients.for_account(claimed.tms_account_id)
             if not claimed.maybe_sent and claimed.action is not Action.OPT_OUT:
-                shipment = await client.shipment(claimed.awb, deadline_s=deadline)
+                if not await client.has_room_to_write():
+                    await self._wait_for_slot(claimed)
+                    return True
+                shipment = await client.shipment(
+                    claimed.awb, deadline_s=deadline, priority=Priority.WRITE
+                )
                 verdict = _precheck(claimed.action, shipment)
                 if verdict == "already_applied":
                     await self._finish(claimed, verdict)
@@ -169,6 +176,8 @@ class OutboxProcessor:
                 await self._give_up(claimed, f"rejected:{error.code or error.status}")
         except InvalidReattemptDate:
             await self._give_up(claimed, "date_passed")
+        except TmsBusy:
+            await self._wait_for_slot(claimed)
         except TmsUnavailable as error:
             await self._retry_later(claimed, error, maybe_sent=False)
         except (TmsError, LookupError) as error:
@@ -288,6 +297,15 @@ class OutboxProcessor:
             attempts=claimed.attempts,
             error=type(error).__name__,
         )
+
+    async def _wait_for_slot(self, claimed: _Claimed) -> None:
+        """Our own rate limit held it back. Nothing failed, so no attempt is used up."""
+        async with self._sessions.begin() as session:
+            entry = await session.get_one(OutboxEntry, claimed.id, with_for_update=True)
+            entry.attempts = claimed.attempts - 1
+            entry.status = OutboxStatus.IN_PROGRESS if claimed.maybe_sent else OutboxStatus.PENDING
+            entry.next_attempt_at = func.now() + timedelta(seconds=self._config.retry_base_s)
+        logger.info("outbox_waiting_for_slot", outbox_id=claimed.id, action=claimed.action.value)
 
     async def _give_up(self, claimed: _Claimed, reason: str) -> None:
         """Dead: a person must look, because the write may or may not have happened."""

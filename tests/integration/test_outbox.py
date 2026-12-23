@@ -18,6 +18,7 @@ from app.db.models import Conversation, OutboxEntry, Shipment, TimelineEvent
 from app.db.repositories import NdrRepository, OutboxRepository, TmsAccountRepository
 from app.tms.client import create_http_client
 from app.tms.commands import Command, Reattempt, ReturnToOrigin, Slot, idempotency_key
+from app.tms.limiter import Priority, RateLimiter
 from app.tms.registry import TmsClients
 from app.workers.outbox import OutboxConfig, OutboxProcessor
 from tests.factories import ndr_event
@@ -251,3 +252,40 @@ async def test_dead_letters_are_listed_for_the_console(
     assert len(mine) == 1
     assert (mine[0].action.value, mine[0].attempts) == ("reattempt", 2)
     assert mine[0].reason and mine[0].at is not None
+
+
+async def test_waiting_for_a_rate_limit_slot_is_not_a_failed_attempt(
+    make: Callable[..., Setup], cipher: PiiCipher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def full(self: RateLimiter, priority: Priority) -> float:
+        return 60.0  # no slot inside any write's deadline
+
+    monkeypatch.setattr(RateLimiter, "try_acquire", full)
+    setup = make()
+    conversation_id = await queue(setup, cipher, ReturnToOrigin(reason="test"))
+
+    for _ in range(OutboxConfig().max_attempts + 2):
+        assert await setup.processor.process_one(conversation_id)
+
+    state, needs_human, status, _ = await state_of(setup, conversation_id)
+    assert (state, needs_human, status) == (
+        ConversationState.WRITING_BACK, False, OutboxStatus.PENDING
+    )  # fmt: skip
+    assert setup.tms.writes == []
+
+
+async def test_no_read_is_spent_when_there_is_no_room_for_the_write_too(
+    make: Callable[..., Setup], cipher: PiiCipher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def one_slot(self: RateLimiter, priority: Priority) -> int:
+        return 1
+
+    monkeypatch.setattr(RateLimiter, "free", one_slot)
+    setup = make()
+    conversation_id = await queue(setup, cipher, ReturnToOrigin(reason="test"))
+
+    assert await setup.processor.process_one(conversation_id)
+
+    assert setup.transport.requests == []
+    _, needs_human, status, _ = await state_of(setup, conversation_id)
+    assert (needs_human, status) == (False, OutboxStatus.PENDING)

@@ -46,6 +46,17 @@ About 18% of COD shipments fail on the first attempt. A 40-person desk calls cus
 
 The samples are short and repeat a few phrasings, so a high score on them won't prove the agent handles real messages.
 
+### Measured so far
+
+On scripted customers and a fake TMS, not on real ones ([evaluation](eval-report.md)):
+
+- **Cost per rescued shipment:** about ₹0.7 (target ₹10 or less), almost all of it the assumed price of messages.
+- **Duplicate re-attempts:** none in 2,810 bookings under load.
+- **Unseen wording:** 56.7% handled correctly by rules alone and 76.7% with the model, before fixes. This is the number to watch against the 70% re-attempt success target.
+- **Capacity:** one TMS key allows about 6 conversations a minute; the pilot needs well under 1.
+
+RTO rate, reach and time to resolve need real traffic. In the first week, compare them on two pilot brands against the current desk.
+
 ## Rules from the client
 
 - Re-attempts: today to 3 days ahead (IST), never Sunday; morning, afternoon or evening.

@@ -12,6 +12,7 @@ from redis.asyncio import Redis
 
 
 class Priority(StrEnum):
+    WRITE = "write"  # a confirmed outcome on its way to the TMS
     LIVE = "live"  # someone is waiting for a reply
     BACKGROUND = "background"
 
@@ -20,6 +21,9 @@ class Priority(StrEnum):
 class LimiterConfig:
     limit: int = 28  # the TMS allows 30
     live_reserve: int = 8  # slots background work may not use
+    # Slots only confirmed writes may use. Without them a stream of new conversations takes
+    # every slot as it frees, and customers who already said yes are never written.
+    write_reserve: int = 4
     window_ms: int = 61_000  # over 60 s, because requests don't all take equally long to arrive
 
 
@@ -42,17 +46,39 @@ return math.max(1, blocker[2] + window - now + 1)
 """
 
 
+_FREE = """
+local now = redis.call('TIME')
+now = now[1] * 1000 + math.floor(now[2] / 1000)
+if redis.call('PTTL', KEYS[2]) > 0 then return 0 end
+local used = redis.call('ZCOUNT', KEYS[1], '(' .. (now - tonumber(ARGV[1])), '+inf')
+return math.max(0, tonumber(ARGV[2]) - used)
+"""
+
+
 class RateLimiter:
     def __init__(self, redis: Redis, account_ref: str, config: LimiterConfig | None = None) -> None:
         self._config = config or LimiterConfig()
         self._redis = redis
         self._keys = [f"tms:{{{account_ref}}}:window", f"tms:{{{account_ref}}}:paused"]
 
+    def _limit_for(self, priority: Priority) -> int:
+        held_back = {
+            Priority.WRITE: 0,
+            Priority.LIVE: self._config.write_reserve,
+            Priority.BACKGROUND: self._config.live_reserve,
+        }
+        return self._config.limit - held_back[priority]
+
+    async def free(self, priority: Priority) -> int:
+        """Slots open right now, without taking one."""
+        limit = self._limit_for(priority)
+        return int(
+            await self._redis.eval(_FREE, 2, *self._keys, str(self._config.window_ms), str(limit))
+        )
+
     async def try_acquire(self, priority: Priority) -> float:
         """Take a slot and return 0, or return the seconds to wait before trying again."""
-        limit = self._config.limit
-        if priority is Priority.BACKGROUND:
-            limit -= self._config.live_reserve
+        limit = self._limit_for(priority)
         wait_ms = await self._redis.eval(
             _ACQUIRE, 2, *self._keys, str(self._config.window_ms), str(limit), uuid.uuid4().hex
         )

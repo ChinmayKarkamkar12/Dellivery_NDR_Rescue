@@ -79,6 +79,28 @@ Each has a test.
   although the free tiers used here charge nothing. Hosting is not included. A rescue saves
   ₹150–200 of return shipping.
 
+## Load
+
+`scripts/load_test.py` runs 50 customers at once through the eval hooks, on one development
+machine, against a fake TMS that answers at once and never fails, with no model. It shows what
+the app and the call limit do, not what production will do.
+
+| 50 customers | TMS key per conversation, 5 minutes | One shared key, 4 minutes |
+|---|---|---|
+| Bookings written | 2,810 | 20 |
+| Errors | none | 645 starts refused (503) while the limit was full |
+| Turn time, 95th percentile | 0.32 s | about 20 s: a booking waits for a free call, then the customer is told it is in hand |
+| Busiest minute on one key (limit 30) | 3 | 28 |
+| Refused by the TMS, or written twice | 0 | 0 |
+
+One key is what one brand has, and it allows roughly 6 conversations a minute. The first run
+of this case found a real fault: new conversations took every call as it came free, so **132
+customers said yes and none of their bookings was written**. Four calls a minute are now kept
+for confirmed writes, a write starts only with room for its read and itself, and waiting for
+the limit no longer counts as a failed attempt. The same test then wrote 20.
+
+At the client's volume (about 400 NDRs a day, one every 3 or 4 minutes) the limit is far away.
+
 ## Limits
 
 - Scripted customers say their lines whatever the bot replies, so these sets cannot show how

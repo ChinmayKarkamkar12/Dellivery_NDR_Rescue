@@ -21,6 +21,7 @@ from redis.asyncio import Redis
 from app.agent.chat import ChatService, ChatView, DemoUnavailable
 from app.agent.lock import ConversationLock, LockTimeout
 from app.agent.orchestrator import ConversationNotFound
+from app.api.limits import client_address, count
 from app.core.logging import get_logger
 from app.core.security import ChatLinks
 from app.db.enums import ConversationState, Language, ReasonCode, Sender
@@ -34,6 +35,9 @@ STREAM_PING_S = 15.0
 STREAM_MAX_S = 300.0  # the browser reconnects; a stream never outlives a deploy for long
 DEMO_LIMIT = 30  # demo chats per client address per hour; judges may share an office address
 DEMO_COUNTER = "demo-chats"
+DEMO_TOTAL_LIMIT = 200  # per hour across everyone, whatever address they claim
+MESSAGES_PER_MINUTE = 20  # per chat: each message can cost a model call
+MESSAGE_COUNTER = "chat-messages"
 
 
 class ChatMessage(BaseModel):
@@ -132,11 +136,12 @@ async def start_demo(body: DemoRequest, request: Request) -> DemoChat:
     if not request.app.state.settings.demo_chat_enabled:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Demo chats are off")
     redis: Redis = request.app.state.redis
-    client = request.client.host if request.client else "unknown"
-    key = f"{DEMO_COUNTER}:{client}:{int(time.time() // 3600)}"
-    count = await redis.incr(key)
-    await redis.expire(key, 3600)
-    if count > DEMO_LIMIT:
+    visitor = f"{DEMO_COUNTER}:{client_address(request)}"
+    # The visitor's own limit first, so one who is over it doesn't use up everyone's.
+    if (
+        await count(redis, visitor, 3600) > DEMO_LIMIT
+        or await count(redis, f"{DEMO_COUNTER}:all", 3600) > DEMO_TOTAL_LIMIT
+    ):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many demo chats; try later")
     try:
         conversation_id = await _service(request).start_demo(body.reason_code, body.language)
@@ -164,6 +169,9 @@ async def send_message(
 ) -> Chat:  # fmt: skip
     """Returns once the reply (and any write-back) is done, with messages after `after`."""
     conversation_id = _conversation(request, token)
+    redis: Redis = request.app.state.redis
+    if await count(redis, f"{MESSAGE_COUNTER}:{conversation_id}", 60) > MESSAGES_PER_MINUTE:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many messages; wait a minute")
     try:
         await _service(request).send(conversation_id, body.text.strip() or body.text)
     except ConversationNotFound:

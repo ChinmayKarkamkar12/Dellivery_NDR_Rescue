@@ -133,7 +133,7 @@ async def test_pincode_and_sandbox_ndr(redis: Redis) -> None:
 
 
 async def test_never_over_the_limit_in_any_window(redis: Redis) -> None:
-    config = LimiterConfig(limit=28, live_reserve=0, window_ms=1000)
+    config = LimiterConfig(limit=28, live_reserve=0, write_reserve=0, window_ms=1000)
     ref = uuid.uuid4().hex
     taken: list[float] = []
 
@@ -154,7 +154,9 @@ async def test_never_over_the_limit_in_any_window(redis: Redis) -> None:
 
 
 async def test_live_calls_keep_reserved_slots(redis: Redis) -> None:
-    limiter = RateLimiter(redis, uuid.uuid4().hex, LimiterConfig(limit=5, live_reserve=2))
+    limiter = RateLimiter(
+        redis, uuid.uuid4().hex, LimiterConfig(limit=5, live_reserve=2, write_reserve=0)
+    )
     background = [await limiter.try_acquire(Priority.BACKGROUND) for _ in range(4)]
     assert background[:3] == [0, 0, 0]
     assert 0 < background[3] <= 61.001  # the window, plus 1 ms so the slot is surely free
@@ -358,3 +360,24 @@ async def test_every_shipment_call_reaches_the_timeline(
         ("tms_retry", "read_back", "ok"),
         ("tms_reconciled", "reattempt", "reconciled"),
     ]
+
+
+async def test_new_work_cannot_take_the_slots_kept_for_confirmed_writes(redis: Redis) -> None:
+    config = LimiterConfig(limit=5, live_reserve=2, write_reserve=2)
+    limiter = RateLimiter(redis, uuid.uuid4().hex, config)
+
+    live = [await limiter.try_acquire(Priority.LIVE) for _ in range(4)]
+    writes = [await limiter.try_acquire(Priority.WRITE) for _ in range(3)]
+
+    assert live[:3] == [0, 0, 0] and live[3] > 0
+    assert writes[:2] == [0, 0] and writes[2] > 0  # never past the limit itself
+
+
+async def test_free_slots_are_counted_for_each_priority(redis: Redis) -> None:
+    config = LimiterConfig(limit=5, live_reserve=2, write_reserve=1)
+    limiter = RateLimiter(redis, uuid.uuid4().hex, config)
+    await limiter.try_acquire(Priority.LIVE)
+
+    assert [await limiter.free(p) for p in Priority] == [4, 3, 2]
+    await limiter.pause(5)
+    assert await limiter.free(Priority.WRITE) == 0

@@ -17,6 +17,22 @@ from app.core.logging import get_logger
 REQUEST_ID_HEADER = "X-Request-ID"
 _SAFE_REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
+# The site is its own only source of scripts, fonts and data, and is never framed. A chat
+# link carries its token in the path, so no referrer is sent anywhere.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    # Ignored over plain http, so local runs are unaffected.
+    "Strict-Transport-Security": "max-age=31536000",
+}
+# The API explorer loads its scripts from a CDN. It is off in production.
+_NO_CSP = ("/docs", "/redoc")
+
 logger = get_logger(__name__)
 
 
@@ -43,7 +59,11 @@ class RequestContextMiddleware:
             nonlocal status
             if message["type"] == "http.response.start":
                 status = message["status"]
-                MutableHeaders(scope=message)[REQUEST_ID_HEADER] = request_id
+                headers = MutableHeaders(scope=message)
+                headers[REQUEST_ID_HEADER] = request_id
+                for name, value in SECURITY_HEADERS.items():
+                    if name != "Content-Security-Policy" or scope["path"] not in _NO_CSP:
+                        headers[name] = value
             await send(message)
 
         with structlog.contextvars.bound_contextvars(request_id=request_id):

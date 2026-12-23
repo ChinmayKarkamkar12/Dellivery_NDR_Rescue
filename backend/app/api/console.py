@@ -20,6 +20,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent.orchestrator import ConversationNotFound
+from app.api.limits import client_address
 from app.console import brands as brands_console
 from app.console import metrics, queries
 from app.console.takeover import NotTakenOver, OptedOut, PromiseBlocked, TakeoverService
@@ -32,6 +33,7 @@ from app.llm.pool import KeyPool, KeyState, pool_keys
 COOKIE = "console_session"
 FAILED_LOGINS = 30  # wrong passwords per client address in five minutes
 FAILED_LOGIN_COUNTER = "console-logins"
+FAILED_LOGINS_TOTAL = 100  # across all addresses, which a caller can make up
 STREAM_POLL_S = 2.0
 STREAM_PING_S = 15.0
 STREAM_MAX_S = 300.0
@@ -70,9 +72,11 @@ class Me(BaseModel):
 async def login(body: Login, request: Request, response: Response) -> Me:
     settings: Settings = request.app.state.settings
     redis: Redis = request.app.state.redis
-    client = request.client.host if request.client else "unknown"
-    key = f"{FAILED_LOGIN_COUNTER}:{client}:{int(time.time() // 300)}"
-    if int(await redis.get(key) or 0) >= FAILED_LOGINS:
+    window = int(time.time() // 300)
+    key = f"{FAILED_LOGIN_COUNTER}:{client_address(request)}:{window}"
+    total = f"{FAILED_LOGIN_COUNTER}:all:{window}"
+    mine, everyone = await redis.mget(key, total)
+    if int(mine or 0) >= FAILED_LOGINS or int(everyone or 0) >= FAILED_LOGINS_TOTAL:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many tries; wait a while")
     if settings.console_password is None:  # the router is only mounted with one
         raise HTTPException(status.HTTP_404_NOT_FOUND)
@@ -81,8 +85,9 @@ async def login(body: Login, request: Request, response: Response) -> Me:
     user_ok = hmac.compare_digest(body.user.encode(), settings.console_user.encode())
     password_ok = hmac.compare_digest(body.password.encode(), expected.encode())
     if not (user_ok and password_ok):
-        await redis.incr(key)
-        await redis.expire(key, 300)
+        for counter in (key, total):
+            await redis.incr(counter)
+            await redis.expire(counter, 300)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong user or password")
     sessions: ConsoleSessions = request.app.state.console_sessions
     lifetime = settings.console_session_s

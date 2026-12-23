@@ -33,6 +33,7 @@ from app.tms.breaker import CircuitBreaker
 from app.tms.commands import Command, Reattempt, ShipmentSnapshot
 from app.tms.dates import check_reattempt_date
 from app.tms.errors import (
+    TmsBusy,
     TmsProtocolError,
     TmsRejected,
     TmsUnavailable,
@@ -171,9 +172,11 @@ class TmsClient:
         body = await self._get("/v1/ndr", "get_ndr", awb, Priority.LIVE, deadline_s, params)
         return _parse_events(body)
 
-    async def shipment(self, awb: str, *, deadline_s: float = 15) -> dict[str, Any]:
+    async def shipment(
+        self, awb: str, *, deadline_s: float = 15, priority: Priority = Priority.LIVE
+    ) -> dict[str, Any]:
         path = f"/v1/shipments/{_segment(awb)}"
-        return await self._get(path, "get_shipment", awb, Priority.LIVE, deadline_s)
+        return await self._get(path, "get_shipment", awb, priority, deadline_s)
 
     async def is_serviceable(self, pincode: str, *, deadline_s: float = 15) -> bool:
         path = f"/v1/pincodes/{_segment(pincode)}"
@@ -189,6 +192,14 @@ class TmsClient:
         return serviceable
 
     # Writes
+
+    async def has_room_to_write(self) -> bool:
+        """True if there are slots for the read before a write and for the write itself."""
+        try:
+            return await self._limiter.free(Priority.WRITE) >= 2
+        except RedisError as error:
+            logger.error("tms_limiter_unavailable", error=type(error).__name__)
+            return False
 
     async def write(
         self,
@@ -210,6 +221,7 @@ class TmsClient:
         deadline = self._deadline(deadline_s)
         # Once set, this stays set: a slow request can still land after a read-back missed it.
         in_doubt = maybe_sent
+        busy = False
         for attempt in range(1, self._retry.max_attempts + 1):
             unclear = False
             try:
@@ -226,13 +238,14 @@ class TmsClient:
                     command.action.value,
                     awb,
                     attempt,
-                    Priority.LIVE,
+                    Priority.WRITE,
                     deadline,
                     json=command.body(),
                     headers={"Idempotency-Key": idempotency_key},
                 )
                 return WriteResult.APPLIED
             except _Transient as error:
+                busy = error.outcome is CallOutcome.NO_SLOT
                 in_doubt = in_doubt or error.may_have_applied
                 if not await self._wait_to_retry(attempt, error, deadline):
                     break
@@ -243,7 +256,8 @@ class TmsClient:
                 return await self._settle_rejection(awb, command, attempt, deadline, error)
         if in_doubt:
             raise TmsWriteUnconfirmed(f"{command.action.value} may or may not have been applied")
-        raise TmsUnavailable(f"{command.action.value} was not applied")
+        refusal = TmsBusy if busy else TmsUnavailable
+        raise refusal(f"{command.action.value} was not applied")
 
     async def create_sandbox_ndr(
         self, reason_code: ReasonCode, language: Language, customer_name: str
@@ -283,7 +297,7 @@ class TmsClient:
         path = f"/v1/shipments/{_segment(awb)}"
         try:
             response = await self._attempt(
-                "GET", path, "read_back", awb, attempt, Priority.LIVE, deadline
+                "GET", path, "read_back", awb, attempt, Priority.WRITE, deadline
             )
         except TmsRejected:
             raise TmsWriteUnconfirmed("read-back was refused") from None
@@ -337,6 +351,7 @@ class TmsClient:
     ) -> dict[str, Any]:
         """For calls that are safe to repeat as they are."""
         deadline = self._deadline(deadline_s)
+        busy = False
         for attempt in range(1, self._retry.max_attempts + 1):
             try:
                 return _json(
@@ -345,9 +360,10 @@ class TmsClient:
                     )
                 )
             except _Transient as error:
+                busy = error.outcome is CallOutcome.NO_SLOT
                 if not await self._wait_to_retry(attempt, error, deadline):
                     break
-        raise TmsUnavailable(f"{operation} failed")
+        raise (TmsBusy if busy else TmsUnavailable)(f"{operation} failed")
 
     async def _attempt(
         self,

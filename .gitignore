@@ -27,3 +27,4 @@ dist/
 test-results/
 playwright-report/
 blob-report/
+load_test.log

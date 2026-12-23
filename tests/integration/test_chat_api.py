@@ -259,3 +259,50 @@ async def test_a_reconnecting_stream_resumes_after_the_last_event(
     )
     updates = events(stream.text)
     assert len(updates) == 1 and updates[0]["messages"] == []  # the state, nothing repeated
+
+
+async def test_visitors_behind_one_proxy_are_counted_apart(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chat_api, "DEMO_LIMIT", 1)
+
+    async def start(visitor: str) -> int:
+        response = await chat.client.post(
+            "/api/chat/demo",
+            json={"reason_code": "COD_NOT_READY", "language": "en"},
+            headers={"X-Forwarded-For": f"{visitor}, 10.0.0.1"},
+        )
+        return response.status_code
+
+    assert [await start("1.1.1.1"), await start("1.1.1.1"), await start("2.2.2.2")] == [
+        200, 429, 200,
+    ]  # fmt: skip
+
+
+async def test_made_up_addresses_cannot_pass_the_overall_limit(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chat_api, "DEMO_TOTAL_LIMIT", 2)
+    statuses = [
+        (
+            await chat.client.post(
+                "/api/chat/demo",
+                json={"reason_code": "COD_NOT_READY", "language": "en"},
+                headers={"X-Forwarded-For": f"9.9.9.{number}"},
+            )
+        ).status_code
+        for number in range(3)
+    ]
+
+    assert statuses == [200, 200, 429]
+
+
+async def test_one_chat_cannot_be_flooded(chat: Chat, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(chat_api, "MESSAGES_PER_MINUTE", 2)
+    token = await chat.demo()
+    await chat.say(token, "hello")
+    await chat.say(token, "hello again")
+
+    refused = await chat.client.post(f"/api/chat/{token}/messages", json={"text": "and again"})
+
+    assert refused.status_code == 429
