@@ -8,13 +8,15 @@ All counts are over conversations whose NDR reached us in the chosen days (IST).
 - rescued: resolved, and not as a return to origin
 - rescued %: rescued / contacted
 - time to resolve: from the NDR reaching us to the TMS accepting the write
+- cost per rescue: what all these conversations cost (model calls at list price, plus an assumed
+  price per message we sent), divided by the rescued ones
 """
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields
 from datetime import datetime
 
-from sqlalchemy import Exists, and_, exists, func, select
+from sqlalchemy import Exists, Float, and_, exists, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,6 +45,8 @@ class Record:
     confirmed: bool
     resolved_by: Action | None
     resolved_at: datetime | None
+    messages_out: int = 0
+    llm_cost_usd: float = 0.0
 
     @property
     def rescued(self) -> bool:
@@ -90,6 +94,29 @@ def percentile(values: Sequence[float], q: float) -> float | None:
     low = int(position)
     high = min(low + 1, len(ordered) - 1)
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+
+
+@dataclass(frozen=True)
+class Cost:
+    llm_inr: float
+    messages: int
+    messaging_inr: float
+    total_inr: float
+    per_rescue_inr: float | None
+
+
+def cost_of(records: Sequence[Record], usd_inr: float, message_inr: float) -> Cost:
+    llm = sum(r.llm_cost_usd for r in records) * usd_inr
+    messages = sum(r.messages_out for r in records)
+    total = llm + messages * message_inr
+    rescued = sum(r.contacted and r.rescued for r in records)
+    return Cost(
+        llm_inr=round(llm, 2),
+        messages=messages,
+        messaging_inr=round(messages * message_inr, 2),
+        total_inr=round(total, 2),
+        per_rescue_inr=round(total / rescued, 2) if rescued else None,
+    )
 
 
 def outcome_of(record: Record) -> str:
@@ -186,6 +213,17 @@ async def records(session: AsyncSession, filters: Filters) -> list[Record]:
                 exists().where(Outcome.conversation_id == Conversation.id).label("confirmed"),
                 resolving.c.action.label("resolved_by"),
                 resolving.c.completed_at.label("resolved_at"),
+                select(func.count())
+                .where(
+                    Message.conversation_id == Conversation.id,
+                    Message.direction == Direction.OUT,
+                )
+                .scalar_subquery()
+                .label("messages_out"),
+                select(func.coalesce(func.sum(LlmCall.cost_usd), 0).cast(Float))
+                .where(LlmCall.conversation_id == Conversation.id)
+                .scalar_subquery()
+                .label("llm_cost_usd"),
             ).select_from(Conversation)
         ),
         filters,

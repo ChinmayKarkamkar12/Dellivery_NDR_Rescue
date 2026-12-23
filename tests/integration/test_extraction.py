@@ -147,3 +147,11 @@ async def test_the_four_core_flows_work_on_rules_alone() -> None:
         confirmation = await extractor.extract("yes, correct")
         assert opening.intent is intent, first
         assert confirmation.intent is Intent.CONFIRM_YES
+
+
+async def test_a_model_that_cannot_tell_does_not_erase_what_the_rules_read(redis: Redis) -> None:
+    extractor, _ = setup(redis, [reading("unclear")])
+
+    result = await extractor.extract("நான் ஜிபே பண்றேன்", today=date(2026, 12, 22))
+
+    assert result.intent is Intent.PREPAID

@@ -103,7 +103,7 @@ export function Metrics() {
   return (
     <div className="flex flex-col gap-4">
       {header}
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <Stat
           label="Rescued"
           value={percent(data.rescued_pct)}
@@ -123,6 +123,11 @@ export function Metrics() {
           label="Estimated saved"
           value={rupees(data.saved_low_inr)}
           hint={`up to ${rupees(data.saved_high_inr)}, ₹150–200 per rescue`}
+        />
+        <Stat
+          label="Cost per rescue"
+          value={data.cost.per_rescue_inr === null ? "–" : `₹${data.cost.per_rescue_inr}`}
+          hint={`model ₹${data.cost.llm_inr} + ${data.cost.messages} messages ₹${data.cost.messaging_inr} (assumed price)`}
         />
       </dl>
 

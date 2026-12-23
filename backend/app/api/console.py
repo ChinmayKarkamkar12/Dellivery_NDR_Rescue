@@ -307,8 +307,11 @@ async def read_metrics(request: Request, filters: Filtered) -> dict[str, Any]:
         found = await metrics.records(session, filters)
         since = queries.ist_start(filters.since) if filters.since else None
         llm = await metrics.llm_use(session, since)
+    settings: Settings = request.app.state.settings
+    cost = metrics.cost_of(found, float(settings.usd_inr), float(settings.message_cost_inr))
     return {
         **asdict(metrics.calculate(found)),
+        "cost": asdict(cost),
         "llm": {**asdict(llm), "keys": await _key_health(request)},
     }
 

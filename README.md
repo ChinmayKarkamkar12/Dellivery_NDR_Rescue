@@ -65,7 +65,7 @@ Stop the `web`, `frontend` or `worker` container before running the same thing o
 ## How messages are understood
 
 - Rules read what must never depend on an LLM: yes/no answers, pincodes, the address itself, and days and times. "kal shaam", "next Monday", "25 Dec", "24 tarikh", "நாளை மாலை 6 மணிக்கு", "after 5" all resolve to a date in IST and a slot (morning 9-1, afternoon 1-5, evening 5-9); a time outside 9 am to 9 pm gets a clear answer. A day that is turned down ("aaj nahi") or in the past tense ("kal ghar pe nahi tha") doesn't count. A plain "yes" or a bare pincode never reaches an LLM.
-- Everything else goes to an LLM, which only classifies the intent and reads the day and slot into a fixed schema. When the rules found exactly one day or slot, theirs wins; the LLM fills in only when the rules found none or two. Code decides what happens next.
+- Everything else goes to an LLM, which only classifies the intent and reads the day and slot into a fixed schema. When the rules found exactly one day or slot, theirs wins; the LLM fills in only when the rules found none or two. A request to stop, worded in a way the keyword list doesn't know, is caught by the LLM too, and "unclear" from the LLM never erases what the keywords read. Code decides what happens next.
 - The LLM sees masked text (see Safety below).
 - Calls try every Gemini key in turn, then OpenRouter's free models, within 2.5 s per attempt and 6 s per turn. A key that hits a rate limit, runs out of daily quota or fails authentication is skipped by every process until it recovers. If nothing answers in time, the rules' reading is used, so a conversation never stalls.
 - Every attempt is stored in `llm_calls` with a label for the key, never the key itself.
@@ -102,7 +102,7 @@ Off unless `EVAL_HOOKS_ENABLED=true` (404 otherwise). Both use the same engine a
 - **Live:** every conversation, updating over Server-Sent Events, with filters for brand, NDR reason, status, language, needs human and date, AWB search, sorting and keyboard shortcuts (`/` search, `j`/`k` move, Enter open).
 - **Conversation:** the chat, the shipment and the timeline. Names, phones, addresses and message text are masked until **Reveal**, which is written to the timeline first.
 - **Take over:** pauses the bot, and waits for any turn in progress, so no bot message follows it. A person's reply passes the same output guard as the bot's and is refused if it promises money or a delivery time. STOP is still honoured. **Hand back** resumes the bot.
-- **Metrics:** funnel, outcomes and rescue rate by day, reason, language and brand, plus model failovers and cost. *Contacted* means we sent a message; *rescued* means the TMS accepted a re-attempt, address or prepaid write (returns don't count); *rescued %* is rescued over contacted; *time to resolve* runs from the NDR reaching us to that write; savings are ₹150–200 per rescue.
+- **Metrics:** funnel, outcomes and rescue rate by day, reason, language and brand, plus model failovers and cost. *Contacted* means we sent a message; *rescued* means the TMS accepted a re-attempt, address or prepaid write (returns don't count); *rescued %* is rescued over contacted; *time to resolve* runs from the NDR reaching us to that write; savings are ₹150–200 per rescue; *cost per rescue* is the model calls at list price plus an assumed price per message (`MESSAGE_COST_INR`), over the rescued ones.
 - **Alerts:** writes that were given up on, and model keys out of use.
 
 The sign-in is a signed, HttpOnly, SameSite=Strict cookie that lasts 12 hours; changing the password ends every session.
@@ -114,6 +114,18 @@ Off unless `ADMIN_TOKEN` is set (404 otherwise); send `Authorization: Bearer <AD
 - `GET /api/shipments/{awb}/timeline?after=0&limit=100` returns the shipment's events, oldest first. Pass `next_after` back as `after` for the next page. `shipment_id` picks one if two tenants share an AWB.
 - `GET /api/conversations/{id}/chat-link` returns the customer's chat link for a conversation.
 - `POST /api/admin/reminders/sweep` sends any due reminders now, instead of waiting up to `REMINDER_SWEEP_S` for the worker.
+
+## Accuracy and cost
+
+Scripted conversations are replayed through the whole app against a fake TMS, and pass only if
+the right thing was written. On wording it had not seen, the agent got **77%** with the live
+model and 57% on rules alone; after fixing what that exposed, it gets those same cases right.
+Cost per rescued shipment is about ₹0.7, mostly messaging at an assumed ₹0.15 a message.
+[Full report](docs/eval-report.md).
+
+```sh
+uv run python -m evals.run --show-misses     # rules only: free and repeatable
+```
 
 ## Safety
 

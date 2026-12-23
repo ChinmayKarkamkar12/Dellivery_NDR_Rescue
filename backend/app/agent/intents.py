@@ -12,4 +12,5 @@ class Intent(StrEnum):
     CONFIRM_NO = "confirm_no"
     DISCOUNT = "discount"  # asks for a discount, refund or compensation
     OFF_TOPIC = "off_topic"
+    OPT_OUT = "opt_out"  # asks us to stop messaging: only the LLM says this, as a second net
     UNCLEAR = "unclear"

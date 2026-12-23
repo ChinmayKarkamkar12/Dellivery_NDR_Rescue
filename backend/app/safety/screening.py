@@ -37,14 +37,21 @@ _POLITE = {"please", "pls", "plz", "now", "ji", "bhai", "bhaiya", "sir", "kar", 
 
 _OPT_OUT = _any(
     r"unsubscribe", r"opt[ -]?out",
-    r"stop (?:messaging|sending|texting|contacting|calling|the messages|these messages|"
-    r"(?:all )?(?:msgs?|messages|sms))",
+    r"(?:stop|quit) (?:messaging|sending|texting|contacting|calling|the messages|"
+    r"these messages|(?:all )?(?:msgs?|messages|sms))",
     r"(?:don'?t|do not|never) (?:message|text|msg|contact|sms|call) me",
     r"no more (?:messages|msgs|texts)", r"leave me alone",
     r"(?:message|msg|msj|sms)s? (?:mat|na|nahi) (?:bhejo|bhejna|karo|kare)",
-    r"(?:message|msg|sms)s? band (?:karo|kar do|kijiye)", r"bhejna band",
+    r"(?:message|msg|sms)s? (?:(?:karna|bhejna) )?band (?:karo|kar do|kijiye)",
+    r"bhejna band",
     r"mujhe (?:message|msg) mat",
-    "मैसेज मत", "मैसेज बंद", "मैसेज न भेज", "संदेश मत", "संदेश बंद", "भेजना बंद",
+    r"(?:don'?t|do not) send (?:me )?(?:any ?more |any |more )?(?:messages|msgs|texts|sms)",
+    # "Don't send messages" in Tamil. The message word is required: "don't send the parcel"
+    # is a return, not an opt-out.
+    r"(?:message|msg|sms)s? anupp?aa?(?:th|dh)\w*",
+    r"(?:மெசேஜ்|செய்தி|எஸ்எம்எஸ்)\s*(?:எதுவும்\s*)?அனுப்பாத",
+    r"எனக்கு\s+எதுவும்\s+அனுப்பாத",  # "don't send me anything"
+    "मैसेज मत", "मैसेज बंद", "मैसेज न भेज", "संदेश मत", "संदेश बंद", "संदेश न भेज", "भेजना बंद",
     "மெசேஜ் அனுப்ப வேண்டாம்", "செய்தி அனுப்ப வேண்டாம்", "மெசேஜ் வேண்டாம்", "நிறுத்து",
 )  # fmt: skip
 # Ambiguous on their own (opt out), but abuse when an insult comes with them.

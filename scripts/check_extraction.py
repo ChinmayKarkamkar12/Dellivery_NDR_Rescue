@@ -21,13 +21,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
-from tests.golden.heldout import CASES, TODAY, Case  # noqa: E402
-
 from app.agent.extraction import Extraction, Extractor  # noqa: E402
 from app.core.redis import create_redis  # noqa: E402
 from app.core.settings import get_settings  # noqa: E402
 from app.db.enums import ReasonCode  # noqa: E402
 from app.llm.factory import build_router  # noqa: E402
+from tests.golden.heldout import CASES, TODAY, Case  # noqa: E402
 
 REASON = {
     "slot": ReasonCode.CUSTOMER_NOT_REACHABLE,

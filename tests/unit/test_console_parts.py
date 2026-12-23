@@ -1,10 +1,11 @@
 """The console's login cookie, and the metrics against a fixture counted by hand."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.console.metrics import Record, calculate, percentile
+from app.console.metrics import Record, calculate, cost_of, percentile
 from app.core.security import ConsoleSessions
 from app.db.enums import Action
 from app.db.enums import ConversationState as S
@@ -112,3 +113,19 @@ def test_metrics_of_nothing_claim_nothing() -> None:
 
 def test_percentile_of_one_value_is_that_value() -> None:
     assert percentile([7.0], 0.9) == 7.0
+
+
+def test_cost_per_rescue_matches_a_hand_count() -> None:
+    rescued = record(S.RESOLVED, by=Action.REATTEMPT, minutes=1)
+    silent = record(S.NO_RESPONSE)
+    records = [
+        replace(rescued, messages_out=3, llm_cost_usd=0.001),
+        replace(silent, messages_out=2),
+    ]
+
+    cost = cost_of(records, usd_inr=88, message_inr=0.15)
+
+    # 0.001 USD = 0.088 INR; 5 messages = 0.75 INR; one rescue carries both conversations.
+    assert (cost.llm_inr, cost.messages, cost.messaging_inr) == (0.09, 5, 0.75)
+    assert cost.total_inr == cost.per_rescue_inr == 0.84
+    assert cost_of([silent], 88, 0.15).per_rescue_inr is None

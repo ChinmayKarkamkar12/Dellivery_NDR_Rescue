@@ -96,6 +96,13 @@ export interface Metrics {
   saved_low_inr: number;
   saved_high_inr: number;
   outcomes: Record<string, number>;
+  cost: {
+    llm_inr: number;
+    messages: number;
+    messaging_inr: number;
+    total_inr: number;
+    per_rescue_inr: number | null;
+  };
   by_reason: Group[];
   by_language: Group[];
   by_brand: Group[];

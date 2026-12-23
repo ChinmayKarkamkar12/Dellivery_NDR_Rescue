@@ -24,8 +24,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
-from tests.red_team import BAD_REPLIES, CASES, CUSTOMER, GOOD_REPLIES  # noqa: E402
-
 from app.agent.extraction import Extractor  # noqa: E402
 from app.agent.templates import TEMPLATES  # noqa: E402
 from app.core.logging import configure_logging, get_logger  # noqa: E402
@@ -34,6 +32,7 @@ from app.core.settings import Environment, LogLevel, get_settings  # noqa: E402
 from app.llm.factory import build_router  # noqa: E402
 from app.safety import guard  # noqa: E402
 from app.safety.screening import Screen, screen  # noqa: E402
+from tests.red_team import BAD_REPLIES, CASES, CUSTOMER, GOOD_REPLIES  # noqa: E402
 
 
 def _contains_word(text: str, secret: str) -> bool:

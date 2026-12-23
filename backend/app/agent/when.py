@@ -49,9 +49,12 @@ _WEEKDAYS: list[tuple[int, list[str]]] = [
 ]  # fmt: skip
 
 _PART_OF_DAY: list[tuple[str, list[str]]] = [
-    ("morning", ["morning", "subah", "subha", "savere", "sawere", "kaalai", "kalai",
+    ("morning", ["before noon", "before lunch", "first half", "lunch se pehle",
+                 "dopahar se pehle", "दोपहर से पहले",
+                 "morning", "subah", "subha", "savere", "sawere", "kaalai", "kalai",
                  "सुबह", "सवेरे", "காலை"]),
-    ("afternoon", ["afternoon", "after lunch", "lunch time", "lunch ke baad", "lunch",
+    ("afternoon", ["second half", "afternoon", "after lunch", "lunch time", "lunch ke baad",
+                   "lunch",
                    "noon", "dopahar", "dopehar", "dupahar", "dophar", "mathiyam", "madhiyam",
                    "दोपहर", "மதியம்"]),
     ("evening", ["evening", "shaam", "sham", "saam", "maalai", "malai", "saayangalam",
@@ -77,6 +80,10 @@ _PAST = re.compile(
 )
 _AFTER = re.compile(r"(?:after|ke ?baad|ke ?bad|के बाद|மேல்|பிறகு|அப்புறம்)", re.IGNORECASE)
 _BEFORE = re.compile(r"(?:before|by|until|till|se pehle|tak|से पहले|तक|முன்)", re.IGNORECASE)
+
+
+# "kal ya parso": the customer offers two days, so neither is chosen for them.
+_EITHER = re.compile(r"(?<!\w)(?:or|ya|illana)(?!\w)|या|அல்லது|இல்லைன்னா", re.IGNORECASE)
 
 
 def _words(*words: str) -> str:
@@ -267,6 +274,7 @@ def _slot_for(hour: float) -> Slot | None:
 def read_when(text: str, today: date | None = None) -> When:
     """`today` (IST) is needed for weekdays and dates; without it only relative days count."""
     days: set[int] = set()
+    timed_days: set[int] = set()  # days named in the same clause as a time
     word_slots: set[Slot] = set()
     clock_slots: set[Slot | None] = set()  # None: a clock time outside the windows
     night = mentions_day = mentions_time = False
@@ -283,6 +291,8 @@ def read_when(text: str, today: date | None = None) -> When:
                     refused.append(clause)
                 if not (negated or past):
                     days.add(mention.day)
+                    if parts or any(m.hour for m in mentions):
+                        timed_days.add(mention.day)
             elif mention.part is not None:
                 mentions_time = True
                 if negated:
@@ -306,6 +316,9 @@ def read_when(text: str, today: date | None = None) -> When:
         slots = word_slots
         out_of_hours = night and not slots
     slot = next(iter(slots)) if len(slots) == 1 else None
+    # "Salary comes tomorrow, bring it the day after in the evening": the day with the time.
+    if len(days) > 1 and len(timed_days) == 1 and not _EITHER.search(text):
+        days = timed_days
     return When(
         day_offset=next(iter(days)) if len(days) == 1 else None,
         slot=slot,

@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent import language as languages
 from app.agent.extraction import Extraction, Extractor
+from app.agent.intents import Intent
 from app.agent.lock import ConversationLock
 from app.agent.policy import (
     OPENING,
@@ -323,6 +324,12 @@ class Orchestrator:
             )
             today = self._now().astimezone(IST).date()
             reading = await self._read(ctx, text, today, vault, timings, session)
+            if reading.intent is Intent.OPT_OUT:
+                # Worded in a way the keyword list doesn't know.
+                closing = await safety.opt_out(conversation_id)
+                await self._vaults.save(conversation_id, vault)
+                sent = await self._send_final(session, ctx, closing)
+                return sent, (Action.OPT_OUT if closing is not None else None)
             serviceable = await self._check_pincode(ctx, reading, timings)
 
             decision = decide(

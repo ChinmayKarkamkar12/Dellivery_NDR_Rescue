@@ -17,7 +17,9 @@ from app.tms.commands import Slot
 
 # Split on spaces and punctuation, not \w: Python's \w drops Devanagari and Tamil vowel signs.
 _TOKEN_SPLIT = re.compile(r"[\s,.!?;:()\"'।|]+")
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?।])\s+")
+_SENTENCE_SPLIT = re.compile(
+    r"(?<=[.!?।])(?<!opp\.)(?<!Opp\.)(?<!no\.)(?<!No\.)(?<!H\.)(?<!h\.)\s+"
+)
 
 
 def _any(*patterns: str) -> re.Pattern[str]:
@@ -29,6 +31,9 @@ def _any(*patterns: str) -> re.Pattern[str]:
 _RTO = _any(
     r"never ordered", r"did ?n[o']?t order", r"not ordered", r"cancel", r"return (it|this)",
     r"send (it|this) back", r"(don'?t|do not|no longer) want", r"refuse",
+    r"take (it|this|the (parcel|order)) back", r"ordered (it )?by mistake",
+    r"not interested", r"send (the|my) (parcel|order|package) back", r"nahi?n? lena",
+    r"return kar\w*", "नहीं लेना", "தேவையில்லை",
     r"order (hi )?nahi?n? kiya", r"nahi?n? chahiye", r"wa?pas (le|kar|bhej)", r"vapas",
     "नहीं चाहिए", "ऑर्डर नहीं", "रद्द", "वापस",
     "வேண்டாம்", "ரத்து", "திருப்பி", "ஆர்டர் செய்யவில்லை",
@@ -42,6 +47,7 @@ _PREPAID = _any(
     r"online", r"upi", r"prepaid", r"pay now", r"g ?pay", r"phone ?pe", r"paytm",
     r"payment link", r"pay kar", r"card se", r"google ?pay", r"net ?banking",
     r"(credit|debit) card", r"pay (it )?(by|with|through|via) card", r"bhim",
+    "जीपे", "गूगल पे", "फोनपे", "फ़ोन पे", "पेटीएम", "ஜிபே", "கூகுள் பே", "போன்பே", "பேடிஎம்",
     "ऑनलाइन", "पेमेंट", "यूपीआई", "भुगतान", "ஆன்லைன்", "செலுத்த",
 )  # fmt: skip
 _OFF_TOPIC = _any(
@@ -71,10 +77,23 @@ _FILLER = {
     "லேண்ட்மார்க்", "ஏதும்", "ஏதுவும்", "எதுவும்", "any",
 }  # fmt: skip
 
+# Words that may follow a "yes" when it repeats what was just read back: "yes cancel it".
+_REPEATS = {
+    "cancel", "return", "send", "back", "pay", "online", "i", "ill", "ll", "will", "order",
+    "parcel", "them", "go", "ahead", "do", "it", "kar", "karo", "karunga", "karungi", "de",
+    "दो", "कर", "करो", "रद्द", "वापस",
+}  # fmt: skip
+# How an address given without pincode or landmark still shows itself: it starts at a door.
+_HOUSE_START = re.compile(
+    r"^(?:(?:flat|house|h\.? ?no\.?|plot|door|फ्लैट|मकान|வீடு|எண்)\s*(?:no\.?\s*)?[\w/-]*\d|"
+    r"[a-z]-\d+)",
+    re.IGNORECASE,
+)
+_BARE_HOUSE = re.compile(r"\d{1,4}[a-zA-Z]?(?:/\d{1,4})?")
 _PINCODE = re.compile(r"(?<!\d)\d{5,6}(?!\d)")  # 5 digits are kept so the caller can reject them
 _PIN_WORD = _any(r"pin ?code", r"pin", "पिनकोड", "पिन", "பின்கோடு")
 _LANDMARK_BEFORE = re.compile(
-    r"^(?:near|landmark|opp(?:osite)?\.?|behind|next to)\s*:?\s+(.+)$", re.IGNORECASE
+    r"^(?:near|landmark(?: is| hai)?|opp(?:osite)?\.?|behind|next to)\s*:?\s+(.+)$", re.IGNORECASE
 )
 _LANDMARK_AFTER = re.compile(r"^(.+?)\s+(?:ke paas|ke pass|के पास|அருகில்|அருகே)$", re.IGNORECASE)
 _INTRO = re.compile(
@@ -98,6 +117,13 @@ class RuleReading:
     confident: bool = False
 
 
+def _starts_at_a_door(parts: list[str]) -> bool:
+    """ "Flat 3, ..." or "14, Rose Villa, Aundh Road": an address even without a pincode."""
+    if _HOUSE_START.match(parts[0]):
+        return True
+    return len(parts) >= 3 and bool(_BARE_HOUSE.fullmatch(parts[0]))
+
+
 def _tokens(text: str) -> list[str]:
     return [t for t in _TOKEN_SPLIT.split(text.lower()) if t]
 
@@ -112,6 +138,12 @@ def _yes_or_no(tokens: list[str]) -> Intent | None:
     if no and not yes:
         return Intent.CONFIRM_NO
     return None
+
+
+def affirms(text: str) -> bool:
+    """A yes that only repeats the request. Any other word ("don't", "wait", a day) fails it."""
+    tokens = _tokens(text)
+    return bool(tokens) and tokens[0] in _YES and set(tokens) <= _YES | _FILLER | _REPEATS
 
 
 @dataclass(frozen=True)
@@ -144,9 +176,17 @@ def read_address(text: str) -> Address:
                 continue
             elif not all(token in _FILLER for token in _tokens(part)):
                 kept.append(part)  # "Sorry" or "it is" alone is not part of an address
-        if kept and (landmark or pincode):
+        if kept and (landmark or pincode or _starts_at_a_door(kept)):
             line1 = ", ".join(kept)
             break
+    if line1 is None and landmark is None:
+        # "near the police station", sent on its own.
+        lone = text.strip().strip(".।!")
+        marked = _LANDMARK_BEFORE.match(lone) or _LANDMARK_AFTER.match(lone)
+        if marked and "," not in lone:
+            when = read_when(lone)
+            if not (when.mentions_day or when.mentions_time):
+                landmark = marked.group(1).strip()
     return Address(line1, landmark, pincode)
 
 

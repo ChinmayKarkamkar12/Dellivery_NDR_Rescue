@@ -171,3 +171,80 @@ def test_address_intros_are_not_part_of_the_address(text: str) -> None:
     address = read_address(text)
     assert address.line1 == "Flat 3, Lake View, Ring Road"
     assert (address.landmark, address.pincode) == ("Post Office", "560038")
+
+
+@pytest.mark.parametrize(
+    ("text", "slot"),
+    [
+        ("tomorrow before noon", M),
+        ("tomorrow before lunch", M),
+        ("tomorrow, any time in the first half", M),
+        ("tomorrow in the second half", A),
+        ("tomorrow around noon", A),
+    ],
+)
+def test_halves_of_the_day(text: str, slot: Slot) -> None:
+    assert read(text).slot == slot
+
+
+@pytest.mark.parametrize(
+    "text", ["cancel the order", "I ordered by mistake, take it back", "please take this back"]
+)
+def test_ways_of_asking_for_a_return(text: str) -> None:
+    assert read(text).intent is Intent.RTO
+
+
+@pytest.mark.parametrize(
+    ("text", "day"),
+    [
+        # The day that comes with a time is the delivery day.
+        ("salary kal aayegi, parso shaam ko le aana", 2),
+        ("I get paid tomorrow, come day after tomorrow morning", 2),
+        # Both offered with a time: still the customer's choice to make.
+        ("kal ya parso shaam", None),
+        ("tomorrow evening, or day after tomorrow morning", None),
+    ],
+)
+def test_the_day_that_comes_with_a_time(text: str, day: int | None) -> None:
+    assert read(text).day_offset == day
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I changed my mind, not interested anymore",
+        "please send the parcel back to the company",
+        "mujhe ye order nahi lena",
+        "rehne do, return kar do",
+        "मुझे यह सामान नहीं लेना है",
+        "எனக்கு இந்த ஆர்டர் தேவையில்லை",
+    ],
+)
+def test_more_ways_of_asking_for_a_return(text: str) -> None:
+    assert read(text).intent is Intent.RTO
+
+
+@pytest.mark.parametrize("text", ["நான் ஜிபே பண்றேன்", "கூகுள் பே செய்கிறேன்", "गूगल पे कर दूंगा"])
+def test_payment_apps_in_their_own_script(text: str) -> None:
+    assert read(text).intent is Intent.PREPAID
+
+
+@pytest.mark.parametrize(
+    ("text", "line1", "landmark", "pincode"),
+    [
+        # "opp." is not the end of a sentence
+        (
+            "It's Plot 9, Sector 4, Vashi, opp. Inorbit mall, 400703",
+            "Plot 9, Sector 4, Vashi",
+            "Inorbit mall",
+            "400703",
+        ),
+        ("14, Rose Villa, Aundh Road", "14, Rose Villa, Aundh Road", None, None),
+        ("landmark is Medipoint hospital", None, "Medipoint hospital", None),
+    ],
+)
+def test_addresses_people_actually_type(
+    text: str, line1: str | None, landmark: str | None, pincode: str | None
+) -> None:
+    found = read(text)
+    assert (found.address_line1, found.landmark, found.pincode) == (line1, landmark, pincode)

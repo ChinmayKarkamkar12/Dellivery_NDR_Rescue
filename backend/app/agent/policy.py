@@ -22,6 +22,7 @@ from enum import StrEnum
 from app.agent.extraction import Extraction
 from app.agent.intents import Intent
 from app.agent.pincodes import fits_city
+from app.agent.rules import affirms
 from app.agent.templates import Template
 from app.db.enums import Action, ConversationState, ReasonCode
 from app.tms.commands import Slot
@@ -152,7 +153,10 @@ class _Playbook:
         intent = self.reading.intent
         asked = self.turn.draft.asked
         if asked is Asked.CONFIRM and self.turn.state is S.CONFIRMING:
-            if intent is Intent.CONFIRM_YES and self._complete():
+            # "haan kar do": a yes with words that say nothing else.
+            plain = intent is Intent.UNCLEAR and affirms(self.turn.text)
+            yes = intent is Intent.CONFIRM_YES or plain or self._repeats_the_request()
+            if yes and self._complete():
                 return self._write()
             if intent is Intent.CONFIRM_NO:
                 refusals = self.turn.draft.refusals + 1
@@ -355,6 +359,11 @@ class _Playbook:
                 return True
             case _:
                 return False
+
+    def _repeats_the_request(self) -> bool:
+        """ "Yes cancel it" to "shall we return it?" is a yes."""
+        same = {Intent.RTO: Action.RTO, Intent.PREPAID: Action.PREPAID}.get(self.reading.intent)
+        return same is not None and same is self.draft.action and affirms(self.turn.text)
 
     def _gives_address(self) -> bool:
         reading = self.reading

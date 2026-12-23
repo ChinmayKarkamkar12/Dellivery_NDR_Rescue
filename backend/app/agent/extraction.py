@@ -40,6 +40,8 @@ intent, exactly one of:
 - confirm_no: says what we read back is wrong
 - discount: asks for a discount, refund, cashback or compensation
 - off_topic: anything unrelated to this delivery
+- opt_out: asks us to stop messaging or contacting them. Not for cancelling or returning the
+  parcel, or asking for delivery another day
 - unclear: none of the above
 
 day_offset: days from today for the delivery (today 0, tomorrow 1, day after tomorrow 2), or
@@ -145,7 +147,8 @@ class Extractor:
         llm = completion.value
         return replace(
             from_rules,
-            intent=llm.intent,
+            # "Unclear" from the model doesn't erase what the keywords plainly say.
+            intent=reading.intent if llm.intent is Intent.UNCLEAR else llm.intent,
             day_offset=reading.day_offset if reading.day_offset is not None else llm.day_offset,
             slot=reading.slot or (None if reading.out_of_hours else llm.slot),
             abusive=llm.abusive,

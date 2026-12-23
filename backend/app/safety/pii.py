@@ -43,6 +43,17 @@ _HOUSE_NUMBER = re.compile(r"\b(?:[a-z]-?\d+|\d+[a-z]|#\s?\d+|no\.?\s?\d+)\b", r
 _PIN_WITH_NUMBER = re.compile(
     r"(?:\bpin(?: ?code)?\b|पिन|பின்கோடு).*(?:\d|<NUM_\d+>)", re.IGNORECASE
 )
+# A message with no commas is one part, where "6pm" or "24th" must not count as a house
+# number. These shapes do.
+_LONE_HOUSE = re.compile(
+    r"\b(?:[a-z]-\d+|(?:flat|house|plot|door|h\.? ?no\.?)\s*(?:no\.?\s*)?\d+)", re.IGNORECASE
+)
+_SLASH_NUMBER = re.compile(r"(?<![\d/])\d+/\d+(?![\d/])")  # an address only beside a street word
+_LANDMARK_PHRASE = re.compile(
+    r"^\s*(?:near|opp(?:osite)?\.?|behind|next to|landmark\s*:?)\s+\S.*$|"
+    r"^.*\S\s+(?:ke paas|ke pass|के पास|அருகில்|அருகே)(?:\s+(?:hai|है))?[\s.।]*$",
+    re.IGNORECASE,
+)
 _SHORT_NUMBER = re.compile(r"^\s*\d{1,4}\s*$")
 _VAULT_TTL_S = 30 * 24 * 3600
 
@@ -110,8 +121,17 @@ def _mask_address_parts(text: str, vault: Vault) -> str:
     """
     pieces = _SEPARATOR.split(text)
     parts = pieces[0::2]  # the separators sit at odd positions
+    if len(parts) == 1:
+        lone = text.strip()
+        if (
+            _LONE_HOUSE.search(lone)
+            or (_SLASH_NUMBER.search(lone) and _ADDRESS_WORD.search(lone))
+            or _LANDMARK_PHRASE.match(lone)
+        ):
+            return vault.token_for("ADDR", lone)
+        return text
     shaped = [i for i, part in enumerate(parts) if _looks_like_address(part)]
-    if not shaped or len(parts) < 2:
+    if not shaped:
         return text
     first, last = shaped[0], shaped[-1]
     # A bare house number just before the run ("22, Gandhi Nagar") belongs to it.
