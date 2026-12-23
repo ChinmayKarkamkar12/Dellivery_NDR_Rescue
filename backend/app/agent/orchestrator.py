@@ -224,6 +224,8 @@ class Orchestrator:
                 last = await MessageRepository(session, self._cipher).last_outbound(conversation_id)
                 return [last] if last else []
             timeline = TimelineRepository(session)
+            if conversation.bot_paused:
+                return []
             if await safety.is_opted_out(conversation_id):
                 conversation.state = transition(conversation.state, ConversationState.OPTED_OUT)
                 await timeline.append(
@@ -302,6 +304,13 @@ class Orchestrator:
                 await self._vaults.save(conversation_id, vault)
                 sent = await self._send_final(session, ctx, closing)
                 return sent, (Action.OPT_OUT if closing is not None else None)
+            if conversation.bot_paused:
+                # A person has this conversation: store the message and do nothing else. Only
+                # STOP, above, still acts; the bot neither reads, decides nor writes.
+                if screened is Screen.ABUSE:
+                    conversation.needs_human = True
+                await self._vaults.save(conversation_id, vault)
+                return [], None
             if screened is Screen.ABUSE:
                 closing = await safety.close_for_abuse(conversation_id)
                 await self._vaults.save(conversation_id, vault)

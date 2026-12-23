@@ -276,6 +276,7 @@ class ConversationRepository:
 class DeadLetter:
     outbox_id: int
     conversation_id: uuid.UUID
+    awb: str
     action: Action
     attempts: int
     reason: str | None
@@ -330,11 +331,14 @@ class OutboxRepository:
             select(
                 OutboxEntry.id,
                 OutboxEntry.conversation_id,
+                Shipment.awb,
                 OutboxEntry.action,
                 OutboxEntry.attempts,
                 OutboxEntry.last_error,
                 OutboxEntry.completed_at,
             )
+            .join(Conversation, Conversation.id == OutboxEntry.conversation_id)
+            .join(Shipment, Shipment.id == Conversation.shipment_id)
             .where(OutboxEntry.status == OutboxStatus.DEAD)
             .order_by(OutboxEntry.completed_at.desc(), OutboxEntry.id.desc())
             .limit(limit)

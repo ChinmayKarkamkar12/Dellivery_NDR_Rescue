@@ -86,11 +86,48 @@ class ChatLinks:
         ]
 
 
+class ConsoleSessions:
+    """The signed value of the console's login cookie: who, and until when."""
+
+    _PURPOSE = b"console-session:v1:"
+
+    def __init__(self, key: str) -> None:
+        self._key = key.encode()
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "ConsoleSessions":
+        # The password is part of the key, so changing it signs everyone out.
+        password = settings.console_password
+        secret = password.get_secret_value() if password else ""
+        return cls(f"{settings.pii_hash_key.get_secret_value()}:{secret}")
+
+    def token(self, user: str, expires_at: int) -> str:
+        body = f"{expires_at}:{user}".encode()
+        return f"{_b64(body)}.{_b64(self._sign(body))}"
+
+    def user(self, token: str, now: int) -> str | None:
+        """The signed-in user, or None for anything forged, malformed or expired."""
+        head, _, signature = token.partition(".")
+        try:
+            body = _unb64(head, limit=200)
+            given = _unb64(signature)
+            expires_at, _, user = body.decode().partition(":")
+            expired = int(expires_at) <= now
+        except (ValueError, binascii.Error):
+            return None
+        if expired or not user or not hmac.compare_digest(given, self._sign(body)):
+            return None
+        return user
+
+    def _sign(self, body: bytes) -> bytes:
+        return hmac.new(self._key, self._PURPOSE + body, hashlib.sha256).digest()[:16]
+
+
 def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def _unb64(text: str) -> bytes:
-    if not text or len(text) > 64:
+def _unb64(text: str, limit: int = 64) -> bytes:
+    if not text or len(text) > limit:
         raise ValueError("bad token part")
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))

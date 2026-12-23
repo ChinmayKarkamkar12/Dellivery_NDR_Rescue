@@ -5,7 +5,9 @@ from datetime import date
 
 import pytest
 
+from app.agent.templates import TEMPLATES
 from app.agent.when import read_when
+from app.db.enums import Language
 from app.tms.commands import Slot
 
 TUESDAY = date(2026, 12, 22)  # +1 Wed 23, +2 Thu 24, +3 Fri 25, +4 Sat 26, +5 Sun, +6 Mon 28
@@ -159,3 +161,10 @@ def test_a_turned_down_day_is_reported_so_it_is_not_read_as_a_refusal() -> None:
 def test_naming_a_day_counts_even_when_it_is_ambiguous() -> None:
     when = read_when("tomorrow or day after", TUESDAY)
     assert when.mentions_day and when.day_offset is None
+
+
+def test_no_english_reply_puts_on_before_a_day() -> None:
+    """A day label can start with "today" or "tomorrow": "on tomorrow" isn't English."""
+    broken = [t.name for t, texts in TEMPLATES.items() if "on {day" in texts[Language.EN]]
+
+    assert broken == []

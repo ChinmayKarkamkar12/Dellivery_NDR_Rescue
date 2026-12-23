@@ -67,6 +67,9 @@ function TopBar() {
         <a href="#try" className="hidden text-slate-600 hover:text-ink sm:inline dark:text-slate-300 dark:hover:text-white">
           For evaluators
         </a>
+        <a href="/console" onClick={go("/console")} className="text-slate-600 hover:text-ink dark:text-slate-300 dark:hover:text-white">
+          Ops console
+        </a>
         <a href={REPO} className="text-slate-600 hover:text-ink dark:text-slate-300 dark:hover:text-white">
           Source
         </a>
@@ -314,6 +317,15 @@ function TryIt() {
               </p>
               <a href="/chat" onClick={go("/chat")} className="mt-3 inline-block font-semibold text-teal-300 underline-offset-4 hover:underline">
                 Open the customer chat
+              </a>
+            </div>
+            <div>
+              <h3 className="font-semibold text-white">Ops console</h3>
+              <p className="mt-1.5 text-slate-300">
+                Watch conversations live, take one over, and see the pilot's numbers. It needs the ops login.
+              </p>
+              <a href="/console" onClick={go("/console")} className="mt-3 inline-block font-semibold text-teal-300 underline-offset-4 hover:underline">
+                Sign in to the console
               </a>
             </div>
             <div>

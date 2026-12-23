@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     eval_hooks_enabled: bool = False
     # Bearer token for the ops endpoints (timeline, reminder sweep). They return 404 without it.
     admin_token: SecretStr | None = Field(default=None, min_length=32)
+    # The ops console's one demo user. The console's API is off without a password.
+    console_user: str = "ops"
+    console_password: SecretStr | None = Field(default=None, min_length=8)
+    console_session_s: int = Field(default=12 * 3600, ge=60)
     # A silent customer gets one reminder after this long, then becomes NO_RESPONSE after the
     # same again. 2 hours in production; set 60 for a demo.
     reminder_delay_s: int = Field(default=7200, ge=10)

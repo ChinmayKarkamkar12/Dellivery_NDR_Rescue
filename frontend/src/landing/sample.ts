@@ -86,7 +86,7 @@ export function sampleChat(language: Language, today: Date): Line[] {
           `Hi, this is Dellivery about your ${BRAND} order (cash on delivery, ${AMOUNT}). Our courier couldn't reach you today. Do you still want it? If yes, tell us a day and a time: morning, afternoon or evening.`,
         ),
         customer(`yes please, ${word} evening works`),
-        bot(`To confirm: we'll deliver on ${day}, ${slot}. Shall I book it? (yes/no)`),
+        bot(`To confirm: we'll deliver ${day}, ${slot}. Shall I book it? (yes/no)`),
         customer("yes"),
         bot(`Booked. Your delivery is set for ${day}, ${slot}. Please keep ${AMOUNT} ready in cash.`),
       ];

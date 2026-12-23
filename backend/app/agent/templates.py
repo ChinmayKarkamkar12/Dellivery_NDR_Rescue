@@ -111,19 +111,19 @@ TEMPLATES: dict[Template, dict[Language, str]] = {
         TA: "வணக்கம், உங்கள் {brand} ஆர்டர் (கேஷ் ஆன் டெலிவரி, {amount}) பற்றி Dellivery-யிலிருந்து. டெலிவரியின்போது பணம் தயாராக இல்லை. ஆன்லைனில் செலுத்தலாம், அல்லது உங்களுக்கு வசதியான நாளில் மீண்டும் வரலாம். எதை விரும்புகிறீர்கள்?",  # noqa: E501
     },
     Template.ASK_DAY_AND_SLOT: {
-        EN: "Which day and time should we come? We can deliver on {days}; morning (9 am to 1 pm), afternoon (1 to 5 pm) or evening (5 to 9 pm).",  # noqa: E501
+        EN: "Which day and time should we come? We can deliver {days}; morning (9 am to 1 pm), afternoon (1 to 5 pm) or evening (5 to 9 pm).",  # noqa: E501
         HI: "हम किस दिन और किस समय आएँ? हम {days} को डिलीवर कर सकते हैं; सुबह (9 से 1 बजे), दोपहर (1 से 5 बजे) या शाम (5 से 9 बजे)।",  # noqa: E501
         HG: "Hum kis din aur kis time aayein? Hum {days} ko deliver kar sakte hain; subah (9 se 1 baje), dopahar (1 se 5 baje) ya shaam (5 se 9 baje).",  # noqa: E501
         TA: "எந்த நாள், எந்த நேரத்தில் வரட்டும்? {days} அன்று டெலிவரி செய்யலாம்; காலை (9 முதல் 1 மணி), மதியம் (1 முதல் 5 மணி) அல்லது மாலை (5 முதல் 9 மணி).",  # noqa: E501
     },
     Template.ASK_DAY: {
-        EN: "Which day should we come in the {slot}? We can deliver on {days}.",
+        EN: "Which day should we come in the {slot}? We can deliver {days}.",
         HI: "{slot} में हम किस दिन आएँ? हम {days} को डिलीवर कर सकते हैं।",
         HG: "{slot} mein hum kis din aayein? Hum {days} ko deliver kar sakte hain.",
         TA: "{slot} எந்த நாளில் வரட்டும்? {days} அன்று டெலிவரி செய்யலாம்.",
     },
     Template.ASK_SLOT: {
-        EN: "What time on {day}: morning (9 am to 1 pm), afternoon (1 to 5 pm) or evening (5 to 9 pm)?",  # noqa: E501
+        EN: "What time suits you {day}: morning (9 am to 1 pm), afternoon (1 to 5 pm) or evening (5 to 9 pm)?",  # noqa: E501
         HI: "{day} को किस समय: सुबह (9 से 1 बजे), दोपहर (1 से 5 बजे) या शाम (5 से 9 बजे)?",
         HG: "{day} ko kis time: subah (9 se 1 baje), dopahar (1 se 5 baje) ya shaam (5 se 9 baje)?",
         TA: "{day} அன்று எந்த நேரம்: காலை (9 முதல் 1 மணி), மதியம் (1 முதல் 5 மணி) அல்லது மாலை (5 முதல் 9 மணி)?",  # noqa: E501
@@ -183,7 +183,7 @@ TEMPLATES: dict[Template, dict[Language, str]] = {
         TA: "மன்னிக்கவும், பின்கோடு {pincode}-க்கு எங்கள் கூரியர்கள் டெலிவரி செய்வதில்லை. சரிபார்க்கவும், அல்லது வேறு முகவரி தரவும்.",  # noqa: E501
     },
     Template.CONFIRM_REATTEMPT: {
-        EN: "To confirm: we'll deliver on {day}, {slot}. Shall I book it? (yes/no)",
+        EN: "To confirm: we'll deliver {day}, {slot}. Shall I book it? (yes/no)",
         HI: "पुष्टि के लिए: हम {day} को {slot} में डिलीवर करेंगे। क्या मैं बुक कर दूँ? (हाँ/नहीं)",
         HG: "Confirm karne ke liye: hum {day} ko {slot} mein deliver karenge. Book kar doon? (haan/nahi)",  # noqa: E501
         TA: "உறுதிப்படுத்த: {day} அன்று {slot} டெலிவரி செய்வோம். பதிவு செய்யட்டுமா? (ஆம்/இல்லை)",

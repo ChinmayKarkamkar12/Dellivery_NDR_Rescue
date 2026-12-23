@@ -39,6 +39,7 @@ def app_settings(tms_url: str) -> Settings:
         tms_base_url=tms_url,
         tms_api_key=SecretStr("e2e-key"),
         demo_chat_enabled=True,
+        console_password=SecretStr("e2e-console-password"),
         gemini_api_keys=None,
         openrouter_api_keys=None,
     )

@@ -12,6 +12,7 @@ x-backend-env: &backend-env
   GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
   OPENROUTER_API_KEYS: ${OPENROUTER_API_KEYS:-}
   EVAL_HOOKS_ENABLED: ${EVAL_HOOKS_ENABLED:-false}
+  CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:-}
 
 services:
   postgres:

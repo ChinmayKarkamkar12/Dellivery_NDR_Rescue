@@ -2,9 +2,9 @@
 
 A chat agent that rescues failed cash-on-delivery orders. It takes non-delivery reports (NDRs) from a transport management system, agrees a next step with the customer in English, Hindi, Hinglish or Tamil, and writes the outcome back.
 
-**Live:** https://dellivery-ndr-rescue-qfw5.onrender.com (home page, customer chat demo at `/chat`, eval hooks). The free host sleeps when idle, so the first request after a quiet spell takes about a minute.
+**Live:** https://dellivery-ndr-rescue-qfw5.onrender.com (home page, customer chat demo at `/chat`, ops console at `/console`, eval hooks). The free host sleeps when idle, so the first request after a quiet spell takes about a minute.
 
-**Status:** the conversation engine, eval hooks, write-back, reminders, customer chat and home page work. The ops console is next.
+**Status:** the conversation engine, eval hooks, write-back, reminders, customer chat, ops console and home page work.
 
 ## Run it
 
@@ -48,7 +48,7 @@ uv run --env-file .env alembic upgrade head
 | Red-team the safety layer against the live LLM | `uv run --env-file .env python scripts/verify_safety.py` (checks what reached the providers and the logs) |
 | Accuracy of the rules-only reading on the pilot samples | `uv run python scripts/check_rules.py` |
 | Extraction accuracy per language on the held-out set (add `--llm` for the live LLM) | `uv run python scripts/check_extraction.py` |
-| The chat in mobile Chrome and Safari's engine, against the app on the fake TMS (starts everything itself) | `pnpm --dir frontend exec playwright test` (first time: `pnpm --dir frontend exec playwright install chromium webkit`) |
+| The chat and the console in real browser engines, against the app on the fake TMS (starts everything itself) | `pnpm --dir frontend exec playwright test` (first time: `pnpm --dir frontend exec playwright install chromium webkit`) |
 | Write-back on the sandbox with lost write answers: one change per shipment | `uv run --env-file .env python scripts/verify_writeback.py --conversations 30 --lose 0.5` |
 | Lint, format, types | `uv run ruff check`, `uv run ruff format`, `uv run mypy` |
 | Frontend checks | `pnpm --dir frontend lint`, `typecheck`, `test`, `build` |
@@ -95,6 +95,18 @@ Off unless `EVAL_HOOKS_ENABLED=true` (404 otherwise). Both use the same engine a
 
 - `GET /api/chat/{token}?after=&lang=`, `POST /api/chat/{token}/messages`, `GET /api/chat/{token}/stream` (SSE), `POST /api/chat/demo`.
 
+### Ops console
+
+`/console`, signed in as `CONSOLE_USER` (default `ops`) with `CONSOLE_PASSWORD` (8+ characters; without it the console's API is off). The demo password is shared privately, not in this repository.
+
+- **Live:** every conversation, updating over Server-Sent Events, with filters for brand, NDR reason, status, language, needs human and date, AWB search, sorting and keyboard shortcuts (`/` search, `j`/`k` move, Enter open).
+- **Conversation:** the chat, the shipment and the timeline. Names, phones, addresses and message text are masked until **Reveal**, which is written to the timeline first.
+- **Take over:** pauses the bot, and waits for any turn in progress, so no bot message follows it. A person's reply passes the same output guard as the bot's and is refused if it promises money or a delivery time. STOP is still honoured. **Hand back** resumes the bot.
+- **Metrics:** funnel, outcomes and rescue rate by day, reason, language and brand, plus model failovers and cost. *Contacted* means we sent a message; *rescued* means the TMS accepted a re-attempt, address or prepaid write (returns don't count); *rescued %* is rescued over contacted; *time to resolve* runs from the NDR reaching us to that write; savings are ₹150–200 per rescue.
+- **Alerts:** writes that were given up on, and model keys out of use.
+
+The sign-in is a signed, HttpOnly, SameSite=Strict cookie that lasts 12 hours; changing the password ends every session.
+
 ### Ops endpoints
 
 Off unless `ADMIN_TOKEN` is set (404 otherwise); send `Authorization: Bearer <ADMIN_TOKEN>`.
@@ -123,6 +135,7 @@ One Docker web service from `backend/Dockerfile` (build context: the repo root) 
 
 - `ENV=production`, `DATABASE_URL` (Render's internal URL with `postgresql://` changed to `postgresql+asyncpg://`), `REDIS_URL`
 - `PII_ENCRYPTION_KEY` (a Fernet key: `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`), `PII_HASH_KEY` and `ADMIN_TOKEN` (32+ random characters)
+- `CONSOLE_PASSWORD` to switch on the ops console
 - `TMS_API_KEY`, `GEMINI_API_KEYS`, `OPENROUTER_API_KEYS`
 - `EVAL_HOOKS_ENABLED=true`, `DEMO_CHAT_ENABLED=true`, and `WORKER_IN_WEB=true` when there is no separate worker service (Render's free plan has none). Run one web instance with it; with a paid worker, run `python -m app.workers` there instead and leave it off.
 

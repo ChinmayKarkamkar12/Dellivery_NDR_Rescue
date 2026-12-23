@@ -81,5 +81,6 @@ class TimelineEventType(StrEnum):
     REMINDER_SENT = "reminder_sent"
     TAKEOVER_STARTED = "takeover_started"
     TAKEOVER_ENDED = "takeover_ended"
+    PII_REVEALED = "pii_revealed"
     OPTED_OUT = "opted_out"
     CLOSED = "closed"

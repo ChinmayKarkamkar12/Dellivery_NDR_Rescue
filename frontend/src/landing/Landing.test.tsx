@@ -69,7 +69,7 @@ test("the sample never offers a Sunday", () => {
 test("bot lines are the bot's own templates, in every language", () => {
   // Copied from backend/app/agent/templates.py (CONFIRM_REATTEMPT and DONE_REATTEMPT).
   const confirm = {
-    en: "To confirm: we'll deliver on tomorrow (Wednesday 23/12), evening (5 to 9 pm). Shall I book it? (yes/no)",
+    en: "To confirm: we'll deliver tomorrow (Wednesday 23/12), evening (5 to 9 pm). Shall I book it? (yes/no)",
     hi: "पुष्टि के लिए: हम कल (बुधवार 23/12) को शाम (5 से 9 बजे) में डिलीवर करेंगे। क्या मैं बुक कर दूँ? (हाँ/नहीं)",
     hinglish:
       "Confirm karne ke liye: hum kal (Wednesday 23/12) ko shaam (5 se 9 baje) mein deliver karenge. Book kar doon? (haan/nahi)",

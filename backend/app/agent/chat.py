@@ -99,6 +99,8 @@ class ChatService:
         shown = language or conversation.language or DEFAULT_LANGUAGE
         today = self._now().astimezone(IST).date()
         state = conversation.state
+        # While a person is replying, a chip or a Confirm button would reach nobody.
+        paused = conversation.bot_paused
         return ChatView(
             conversation_id=conversation_id,
             awb=awb,
@@ -107,8 +109,8 @@ class ChatService:
             state=state,
             ended=state in ENDED,
             messages=messages,
-            quick_replies=quick_replies(state, reason, draft, shown, today),
-            confirm=self._card(state, draft, shown, today),
+            quick_replies=[] if paused else quick_replies(state, reason, draft, shown, today),
+            confirm=None if paused else self._card(state, draft, shown, today),
         )
 
     @staticmethod

@@ -10,14 +10,15 @@ import httpx
 from fastapi import FastAPI
 
 from app.agent.runtime import build_runtime
-from app.api import chat, health, ops, webhooks
+from app.api import chat, console, health, ops, webhooks
 from app.api import eval as eval_hooks
 from app.api.frontend import mount_frontend
+from app.console.takeover import TakeoverService
 from app.core.db import create_engine, create_session_factory
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import create_redis
-from app.core.security import ChatLinks, PiiCipher
+from app.core.security import ChatLinks, ConsoleSessions, PiiCipher
 from app.core.settings import Environment, Settings, get_settings
 from app.workers.__main__ import background_jobs
 
@@ -69,6 +70,12 @@ def create_app(
                 app.state.orchestrator = runtime.orchestrator
                 app.state.reminders = runtime.reminders
                 app.state.chat = runtime.chat
+                app.state.takeovers = TakeoverService(
+                    app.state.sessions,
+                    app.state.cipher,
+                    settings.reminder_delay_s,
+                    now=now or (lambda: datetime.now(UTC)),
+                )
                 jobs: list[asyncio.Task[None]] = []
                 if settings.worker_in_web:
                     for name, start in background_jobs(
@@ -98,12 +105,16 @@ def create_app(
     app.state.settings = settings
     app.state.cipher = PiiCipher.from_settings(settings)
     app.state.links = ChatLinks.from_settings(settings)
+    app.state.console_sessions = ConsoleSessions.from_settings(settings)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(health.router)
     app.include_router(webhooks.router)
     app.include_router(chat.router)
     if settings.eval_hooks_enabled:
         app.include_router(eval_hooks.router)
+    if settings.console_password is not None:
+        app.include_router(console.public)
+        app.include_router(console.router)
     if settings.admin_token is not None:
         app.include_router(ops.router)
     if settings.frontend_dir is not None:
