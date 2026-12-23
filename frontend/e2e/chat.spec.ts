@@ -97,6 +97,8 @@ test("the home page fits a phone and leads to the chat", async ({ page }) => {
 
 test("the voice call demo takes keypad digits", async ({ page }) => {
   await startDemo(page, "Customer asked for another day", "English");
+  // Playwright's WebKit on Windows and Linux has no speech engine; the button is hidden there.
+  test.skip(!(await page.evaluate(() => "speechSynthesis" in window)), "no speech in this engine");
   await page.getByRole("button", { name: "Try it as a voice call" }).click();
   await expect(page.getByRole("list", { name: "Keypad" }).getByRole("listitem")).toHaveCount(4);
   await page.screenshot({ path: "test-results/voice-call.png" });
