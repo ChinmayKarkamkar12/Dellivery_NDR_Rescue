@@ -121,6 +121,12 @@ Off unless `ADMIN_TOKEN` is set (404 otherwise); send `Authorization: Bearer <AD
 - `GET /api/conversations/{id}/chat-link` returns the customer's chat link for a conversation.
 - `POST /api/admin/reminders/sweep` sends any due reminders now, instead of waiting up to `REMINDER_SWEEP_S` for the worker.
 
+## Voice (demo)
+
+In the customer chat, **Try it as a voice call** reads the assistant's messages aloud with the browser's speech engine and takes answers as keypad digits, through the same path as typed replies. No call is placed, and which languages can be spoken depends on the voices installed on the device.
+
+Future work: real outbound calls to customers who don't answer the chat (Twilio or Exotel with keypad input), which needs a telephony account and caller registration.
+
 ## Accuracy and cost
 
 Scripted conversations are replayed through the whole app against a fake TMS, and pass only if

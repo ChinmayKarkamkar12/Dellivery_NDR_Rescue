@@ -178,10 +178,10 @@ TEMPLATES: dict[Template, dict[Language, str]] = {
         TA: "பின்கோடு 6 இலக்கங்கள் கொண்டது, {pincode} சரியாகத் தெரியவில்லை. சரிபார்த்து மீண்டும் அனுப்புங்கள்.",
     },
     Template.NOT_SERVICEABLE: {
-        EN: "Sorry, our couriers don't deliver to pincode {pincode}. Could you check it, or share another address?",  # noqa: E501
-        HI: "माफ़ कीजिए, हमारे कूरियर पिनकोड {pincode} पर डिलीवर नहीं करते। कृपया इसे जाँचिए या कोई दूसरा पता दीजिए।",  # noqa: E501
-        HG: "Sorry, humare courier pincode {pincode} par deliver nahi karte. Please ise check kariye ya koi doosra address dijiye.",  # noqa: E501
-        TA: "மன்னிக்கவும், பின்கோடு {pincode}-க்கு எங்கள் கூரியர்கள் டெலிவரி செய்வதில்லை. சரிபார்க்கவும், அல்லது வேறு முகவரி தரவும்.",  # noqa: E501
+        EN: "Sorry, our couriers don't deliver to pincode {pincode}. Could you check it, share another address, or ask me to return the order?",  # noqa: E501
+        HI: "माफ़ कीजिए, हमारे कूरियर पिनकोड {pincode} पर डिलीवर नहीं करते। कृपया इसे जाँचिए, कोई दूसरा पता दीजिए, या ऑर्डर वापस करने को कहिए।",  # noqa: E501
+        HG: "Sorry, humare courier pincode {pincode} par deliver nahi karte. Please ise check kariye, koi doosra address dijiye, ya order return karne ko kahiye.",  # noqa: E501
+        TA: "மன்னிக்கவும், பின்கோடு {pincode}-க்கு எங்கள் கூரியர்கள் டெலிவரி செய்வதில்லை. சரிபார்க்கவும், வேறு முகவரி தரவும், அல்லது ஆர்டரைத் திருப்பி அனுப்பச் சொல்லவும்.",  # noqa: E501
     },
     Template.CONFIRM_REATTEMPT: {
         EN: "To confirm: we'll deliver {day}, {slot}. Shall I book it? (yes/no)",

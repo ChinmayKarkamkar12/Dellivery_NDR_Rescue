@@ -136,6 +136,13 @@ _BAD_DAY: dict[Language, str] = {
     HG: "Sorry, us din delivery nahi ho sakti. Aap {days} chun sakte hain.",
     TA: "மன்னிக்கவும், அந்த நாளில் டெலிவரி செய்ய முடியாது. {days} தேர்வு செய்யலாம்.",
 }
+# For a brand with returns switched off.
+_NOT_SERVICEABLE_NO_RETURN: dict[Language, str] = {
+    EN: "Sorry, our couriers don't deliver to pincode {pincode}. Could you check it, or share another address?",  # noqa: E501
+    HI: "माफ़ कीजिए, हमारे कूरियर पिनकोड {pincode} पर डिलीवर नहीं करते। कृपया इसे जाँचिए या कोई दूसरा पता दीजिए।",  # noqa: E501
+    HG: "Sorry, humare courier pincode {pincode} par deliver nahi karte. Please ise check kariye ya koi doosra address dijiye.",  # noqa: E501
+    TA: "மன்னிக்கவும், பின்கோடு {pincode}-க்கு எங்கள் கூரியர்கள் டெலிவரி செய்வதில்லை. சரிபார்க்கவும், அல்லது வேறு முகவரி தரவும்.",  # noqa: E501
+}
 _OR = {EN: "or", HI: "या", HG: "ya", TA: "அல்லது"}
 
 
@@ -156,6 +163,8 @@ def _wording(template: Template, language: Language, rules: BrandRules) -> str:
             return f"{_GREETING[rules.tone][language]} {_OPENERS[template][language]}"
         if template is Template.OPEN_ADDRESS:
             return _OPEN_ADDRESS_FORMAL[language]
+    if template is Template.NOT_SERVICEABLE and Action.RTO not in rules.allowed:
+        return _NOT_SERVICEABLE_NO_RETURN[language]
     if template is Template.BAD_DAY and rules.max_days < MAX_DAYS_AHEAD:
         return _BAD_DAY[language]
     return TEMPLATES[template][language]

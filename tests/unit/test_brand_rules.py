@@ -110,6 +110,14 @@ def test_a_yes_cannot_write_what_was_switched_off_after_the_question() -> None:
     assert decide(turn(Intent.CONFIRM_YES, CASH_ONLY, pending)).write is None
 
 
+def test_a_bad_pincode_offers_a_return_only_where_returns_are_on() -> None:
+    with_returns = render_for(Template.NOT_SERVICEABLE, Language.EN, BrandRules(), pincode="999999")
+    without = render_for(Template.NOT_SERVICEABLE, Language.EN, NO_RETURNS, pincode="999999")
+
+    assert "return the order" in with_returns
+    assert "return" not in without
+
+
 def test_fewer_days_ahead() -> None:
     assert bookable_days(TODAY, 1) == [TODAY, date(2026, 12, 23)]
 

@@ -3,6 +3,7 @@ import type { Language } from "./api";
 import { HTML_LANG, LANGUAGE_NAMES, STRINGS } from "./i18n";
 import { Bubble, ConfirmCard, PendingBubble, QuickReplies, TypingIndicator } from "./parts";
 import { useChat } from "./useChat";
+import { VoiceCall } from "./VoiceCall";
 
 /** A phone-sized column: the whole screen on a phone, a framed phone on a desktop. */
 export function PhoneFrame({ children }: { children: ReactNode }) {
@@ -50,6 +51,7 @@ export function ChatPage({ token }: { token: string }) {
   const [lang, setLang] = useState<Language | null>(null);
   const { chat, messages, pending, waiting, connection, error, send, retry } = useChat(token, lang);
   const [draft, setDraft] = useState("");
+  const [calling, setCalling] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const language: Language = lang ?? chat?.language ?? "en";
   const strings = STRINGS[language];
@@ -148,8 +150,19 @@ export function ChatPage({ token }: { token: string }) {
           language={language}
         />
       )}
-      {!confirming && !busy && (
+      {!confirming && !busy && !calling && (
         <QuickReplies chips={chips} disabled={busy} onPick={send} language={language} />
+      )}
+
+      {chat && !chat.ended && (
+        <VoiceCall
+          messages={messages}
+          chips={chips}
+          language={language}
+          disabled={busy}
+          onPick={send}
+          onCall={setCalling}
+        />
       )}
 
       {chat?.ended ? (

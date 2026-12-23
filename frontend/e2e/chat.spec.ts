@@ -94,3 +94,14 @@ test("the home page fits a phone and leads to the chat", async ({ page }) => {
   await page.getByRole("link", { name: "Back to the home page" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Failed COD deliveries");
 });
+
+test("the voice call demo takes keypad digits", async ({ page }) => {
+  await startDemo(page, "Customer asked for another day", "English");
+  await page.getByRole("button", { name: "Try it as a voice call" }).click();
+  await expect(page.getByRole("list", { name: "Keypad" }).getByRole("listitem")).toHaveCount(4);
+  await page.screenshot({ path: "test-results/voice-call.png" });
+  await page.keyboard.press("1");
+  await expect(page.getByRole("list", { name: "Keypad" })).toContainText("Yes");
+  await page.keyboard.press("1");
+  await expect(page.getByRole("list", { name: "Messages" })).toContainText("Booked");
+});
