@@ -4,7 +4,6 @@ import { HTML_LANG, LANGUAGE_NAMES } from "../chat/i18n";
 import { navigate } from "../lib/router";
 import { type Line, SAMPLE, sampleChat, sampleDay } from "./sample";
 
-const REPO = "https://github.com/ChinmayKarkamkar12/Dellivery_NDR_Rescue";
 const STEP_MS = 1100;
 
 function prefersReducedMotion(): boolean {
@@ -69,9 +68,6 @@ function TopBar() {
         </a>
         <a href="/console" onClick={go("/console")} className="text-slate-600 hover:text-ink dark:text-slate-300 dark:hover:text-white">
           Ops console
-        </a>
-        <a href={REPO} className="text-slate-600 hover:text-ink dark:text-slate-300 dark:hover:text-white">
-          Source
         </a>
       </nav>
     </header>
@@ -306,7 +302,7 @@ function TryIt() {
         <h2 id="try-title" className="text-2xl font-bold tracking-tight text-white">
           Try it yourself
         </h2>
-        <div className="mt-8 grid gap-10 md:grid-cols-3 [&>*]:min-w-0">
+        <div className="mt-8 grid gap-10 md:grid-cols-2 [&>*]:min-w-0">
             <div>
               <h3 className="font-semibold text-white">Customer chat</h3>
               <p className="mt-1.5 text-slate-300">
@@ -325,21 +321,6 @@ function TryIt() {
               <a href="/console" onClick={go("/console")} className="mt-3 inline-block font-semibold text-teal-300 underline-offset-4 hover:underline">
                 Sign in to the console
               </a>
-            </div>
-            <div>
-              <h3 className="font-semibold text-white">Source and notes</h3>
-              <ul className="mt-1.5 space-y-1 text-slate-300">
-                <li>
-                  <a href={REPO} className="text-teal-300 underline-offset-4 hover:underline">
-                    Repository and README
-                  </a>
-                </li>
-                <li>
-                  <a href={`${REPO}/blob/main/docs/discovery.md`} className="text-teal-300 underline-offset-4 hover:underline">
-                    What we learned from the pilot data
-                  </a>
-                </li>
-              </ul>
             </div>
         </div>
       </div>
