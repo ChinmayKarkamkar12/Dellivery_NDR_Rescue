@@ -86,7 +86,7 @@ flowchart LR
     W[Worker: NDR polling, outbox, reminders]
   end
   DB[(Postgres)]
-  R[(Redis: locks, limits, breaker)]
+  R[(Redis: locks, limits, model key health)]
   TMS[(TMS)]
   LLM[Gemini and OpenRouter]
 
@@ -169,7 +169,7 @@ The main paths only: STOP is honoured from every state, and any active conversat
 - Rules read what must never depend on an LLM: yes/no answers, pincodes, the address itself, and days and times. "kal shaam", "next Monday", "25 Dec", "24 tarikh", "நாளை மாலை 6 மணிக்கு", "after 5" all resolve to a date in IST and a slot (morning 9-1, afternoon 1-5, evening 5-9); a time outside 9 am to 9 pm gets a clear answer. A day that is turned down ("aaj nahi") or in the past tense ("kal ghar pe nahi tha") doesn't count. A plain "yes" or a bare pincode never reaches an LLM.
 - Everything else goes to an LLM, which only classifies the intent and reads the day and slot into a fixed schema. When the rules found exactly one day or slot, theirs wins; the LLM fills in only when the rules found none or two. A request to stop, worded in a way the keyword list doesn't know, is caught by the LLM too, and "unclear" from the LLM never erases what the keywords read. Code decides what happens next.
 - The LLM sees masked text (see Safety below).
-- Calls try every Gemini key in turn, then OpenRouter's free models, within 2.5 s per attempt and 6 s per turn. A key that hits a rate limit, runs out of daily quota or fails authentication is skipped by every process until it recovers. If nothing answers in time, the rules' reading is used, so a conversation never stalls.
+- Calls try every Gemini key in turn, then OpenRouter's free models, within 2.5 s per attempt and 2.8 s per turn. A key that hits a rate limit, runs out of daily quota or fails authentication is skipped by every process until it recovers. If nothing answers in time, the rules' reading is used, so a conversation never stalls.
 - Every attempt is stored in `llm_calls` with a label for the key, never the key itself.
 
 </details>

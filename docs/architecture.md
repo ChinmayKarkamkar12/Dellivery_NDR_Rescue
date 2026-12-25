@@ -13,7 +13,7 @@ flowchart LR
   ORC --> DB
   DB -- outbox --> W
   W -- paced, keyed writes --> TMS
-  API --- R[(Redis: locks, limits, breaker state)]
+  API --- R[(Redis: locks, limits, model key health)]
 ```
 
 One image serves the API and the built frontend. The worker jobs (NDR polling, outbox, reminders) run as their own process, or inside the web process on a host with no free worker.
