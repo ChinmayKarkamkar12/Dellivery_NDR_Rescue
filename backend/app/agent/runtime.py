@@ -105,6 +105,7 @@ def _voice(
         from_number=number(sender),
         to_number=number(to.get_secret_value()),
         base_url=base,
+        secret=settings.pii_hash_key.get_secret_value(),
         per_day=settings.voice_calls_per_day,
         now=now,
     )

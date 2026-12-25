@@ -4,10 +4,12 @@ read-back, the same yes, the same outbox.
 
 Every call rings the one configured number (`VOICE_CALL_TO`), never the number on the
 shipment: sandbox customers are made up, and their numbers may belong to strangers.
+
+The script's address carries a signed pass for that one conversation, good for a few minutes.
+It is our own check, not Twilio's request signature, which didn't match on a trial account.
 """
 
 import asyncio
-import base64
 import hashlib
 import hmac
 import re
@@ -35,6 +37,8 @@ API = "https://api.twilio.com/2010-04-01/Accounts"
 CALL_HOURS = range(9, 21)  # IST; automatic calls only
 # A trial account waits 5 seconds for an answer (15 otherwise), and a write can take longer.
 REPLY_WAIT_S = 3.5
+# Longer than any call: ringing, then at most 10 minutes of talking.
+PASS_S = 15 * 60
 # Only while the bot is waiting for this customer.
 _CALLABLE = frozenset(
     {
@@ -68,6 +72,7 @@ class VoiceCalls:
         from_number: str,
         to_number: str,
         base_url: str,
+        secret: str,
         per_day: int,
         reply_wait_s: float = REPLY_WAIT_S,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -81,6 +86,7 @@ class VoiceCalls:
         self._from = from_number
         self._to = to_number
         self.base_url = base_url.rstrip("/")
+        self._secret = secret.encode()
         self._per_day = per_day
         self._reply_wait_s = reply_wait_s
         self._now = now
@@ -175,7 +181,7 @@ class VoiceCalls:
                 data={
                     "To": self._to,
                     "From": self._from,
-                    "Url": f"{self.base_url}/api/voice/{conversation_id}",
+                    "Url": self._url(conversation_id),
                 },
                 timeout=10.0,
             )
@@ -187,11 +193,23 @@ class VoiceCalls:
 
     # Answering it
 
-    def signed(self, path: str, form: list[tuple[str, str]], signature: str) -> bool:
-        """Twilio's signature: HMAC-SHA1 of the full URL and the sorted form fields."""
-        message = self.base_url + path + "".join(key + value for key, value in sorted(form))
-        digest = hmac.new(self._token.encode(), message.encode(), hashlib.sha1).digest()
-        return hmac.compare_digest(base64.b64encode(digest), signature.encode())
+    def _url(self, conversation_id: uuid.UUID) -> str:
+        expires = int(self._now().timestamp()) + PASS_S
+        ticket = f"{expires}.{self._sign(conversation_id, expires)}"
+        return f"{self.base_url}/api/voice/{conversation_id}/{ticket}"
+
+    def _sign(self, conversation_id: uuid.UUID, expires: int) -> str:
+        message = f"voice-call:v1:{conversation_id}:{expires}".encode()
+        return hmac.new(self._secret, message, hashlib.sha256).hexdigest()[:32]
+
+    def admits(self, conversation_id: uuid.UUID, ticket: str) -> bool:
+        expires, _, signature = ticket.partition(".")
+        if not (expires.isascii() and expires.isdigit() and len(expires) < 12):
+            return False
+        expected = self._sign(conversation_id, int(expires))
+        return hmac.compare_digest(signature.encode(), expected.encode()) and int(expires) > (
+            self._now().timestamp()
+        )
 
     async def menu(self, conversation_id: uuid.UUID) -> str:
         """What has been said since the customer last spoke, and the keys that answer it."""
@@ -224,7 +242,7 @@ class VoiceCalls:
         labels = [chip.label for chip in view.quick_replies][:9]
         if not labels:
             return speech.tell(texts, speech.BYE[view.language], view.language)
-        action = f"{self.base_url}/api/voice/{view.conversation_id}/key?after={_last_id(view)}"
+        action = f"{self._url(view.conversation_id)}/key?after={_last_id(view)}"
         return speech.ask(texts, labels, view.language, action)
 
 

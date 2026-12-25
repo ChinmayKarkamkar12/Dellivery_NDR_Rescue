@@ -1,9 +1,6 @@
 """The real phone call: placed once after silence, always to the configured number, and able
 to book only what the chat would. A fake Twilio, real Postgres and Redis, the fake TMS."""
 
-import base64
-import hashlib
-import hmac
 import re
 import uuid
 from collections.abc import AsyncIterator
@@ -85,21 +82,18 @@ class Voice(Hooks):
             assert response.status_code == 200, response.text
 
     def calls_for(self, conversation_id: str) -> list[dict[str, str]]:
-        return [c for c in self.twilio.calls if c["Url"].endswith(conversation_id)]
+        return [c for c in self.twilio.calls if f"/{conversation_id}/" in c["Url"]]
 
-    async def webhook(
-        self, url: str, digits: str | None = None, token: str = TWILIO_TOKEN
-    ) -> httpx.Response:
-        """What Twilio does: a signed form POST to the URL it was given."""
+    async def webhook(self, url: str, digits: str | None = None) -> httpx.Response:
+        """What Twilio does: a form POST to the address it was given."""
         fields = {"CallSid": "CA1"} | ({"Digits": digits} if digits is not None else {})
-        signed = url + "".join(k + v for k, v in sorted(fields.items()))
-        digest = hmac.new(token.encode(), signed.encode(), hashlib.sha1).digest()
         parts = urlsplit(url)
         return await self.client.post(
-            f"{parts.path}?{parts.query}" if parts.query else parts.path,
-            data=fields,
-            headers={"X-Twilio-Signature": base64.b64encode(digest).decode()},
+            f"{parts.path}?{parts.query}" if parts.query else parts.path, data=fields
         )
+
+    def script_url(self, conversation_id: str) -> str:
+        return self.calls_for(conversation_id)[-1]["Url"]
 
     async def run(self, statement: Any) -> Any:
         engine = create_async_engine(self._db_url, poolclass=NullPool)
@@ -173,13 +167,13 @@ async def test_silence_places_one_call_to_the_configured_number(voice: Voice) ->
     [call] = voice.calls_for(conversation_id)
     assert set(call) == {"To", "From", "Url"}  # a trial account refuses anything else
     assert call["To"] == OWN_PHONE  # never the number on the shipment
-    assert call["Url"] == f"{BASE}/api/voice/{conversation_id}"
+    assert call["Url"].startswith(f"{BASE}/api/voice/{conversation_id}/")
     assert TimelineEventType.VOICE_CALL in await voice.events(conversation_id)
 
 
 async def test_keys_on_the_call_book_one_reattempt_after_a_read_back(voice: Voice) -> None:
     conversation_id = await voice.silent()
-    url = f"{BASE}/api/voice/{conversation_id}"
+    url = voice.script_url(conversation_id)
 
     menu = (await voice.webhook(url)).text
     assert "<Gather" in menu and "press 1" in menu
@@ -198,7 +192,7 @@ async def test_keys_on_the_call_book_one_reattempt_after_a_read_back(voice: Voic
 
 async def test_a_key_for_an_old_question_only_repeats_the_new_one(voice: Voice) -> None:
     conversation_id = await voice.silent()
-    menu = (await voice.webhook(f"{BASE}/api/voice/{conversation_id}")).text
+    menu = (await voice.webhook(voice.script_url(conversation_id))).text
     await voice.say(conversation_id, "tomorrow evening")  # answered in the chat meanwhile
 
     again = (await voice.webhook(action_url(menu), digits="1")).text
@@ -207,12 +201,22 @@ async def test_a_key_for_an_old_question_only_repeats_the_new_one(voice: Voice) 
     assert voice.tms.writes == []  # "1" would have meant yes to a read-back they never heard
 
 
-async def test_webhooks_need_twilios_signature(voice: Voice) -> None:
+async def test_the_script_needs_this_calls_pass(voice: Voice) -> None:
     conversation_id = await voice.silent()
-    url = f"{BASE}/api/voice/{conversation_id}"
+    other = await voice.silent()
+    url = voice.script_url(conversation_id)
+    ticket = url.rsplit("/", 1)[1]
 
-    assert (await voice.webhook(url, token="someone-else")).status_code == 403
-    assert (await voice.client.post(f"/api/voice/{conversation_id}")).status_code == 403
+    forged = [
+        url[:-1] + ("0" if url[-1] != "0" else "1"),
+        f"{BASE}/api/voice/{other}/{ticket}",  # another conversation's pass
+        f"{BASE}/api/voice/{conversation_id}/9999999999.{ticket.split('.')[1]}",
+    ]
+    for address in forged:
+        assert (await voice.webhook(address)).status_code == 403, address
+
+    voice.clock.at += timedelta(minutes=16)
+    assert (await voice.webhook(url)).status_code == 403  # expired
 
 
 async def test_no_call_after_an_opt_out(voice: Voice) -> None:
@@ -287,7 +291,7 @@ async def test_the_daily_limit_stops_calls(voice: Voice) -> None:
 async def test_without_the_full_setup_nothing_calls(voice: Voice) -> None:
     conversation_id = await voice.silent()
     assert voice.twilio.calls == []
-    assert (await voice.webhook(f"{BASE}/api/voice/{conversation_id}")).status_code == 404
+    assert (await voice.webhook(f"{BASE}/api/voice/{conversation_id}/1.x")).status_code == 404
 
 
 def test_render_gives_the_public_url(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:

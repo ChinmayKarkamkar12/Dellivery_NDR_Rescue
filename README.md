@@ -207,7 +207,7 @@ In the customer chat, **Try it as a voice call** reads the assistant's messages 
 
 - Every call rings the one number in `VOICE_CALL_TO`, never the number on the shipment, because sandbox customers are made up.
 - One call per conversation, `VOICE_CALLS_PER_DAY` in total (default 5), and automatic calls only from 9 am to 9 pm IST.
-- Twilio's webhooks must carry its signature. The call's messages, which can include an address being confirmed, pass through Twilio.
+- The script's address carries a signed pass for that one conversation, valid for 15 minutes. The call's messages, which can include an address being confirmed, pass through Twilio.
 - Settings: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `VOICE_CALL_TO`, and `PUBLIC_BASE_URL` (Render provides its own). With any missing, nothing calls.
 
 A trial Twilio account calls only verified numbers. Calling real customers would need a paid account and compliance with India's calling rules.
