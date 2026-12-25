@@ -42,7 +42,9 @@ class FakeTwilio:
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if self.fail:
-            return httpx.Response(400, json={"code": 21219, "message": "unverified +91..."})
+            return httpx.Response(
+                400, json={"code": 21219, "message": "The number +91 90000 00000 is unverified."}
+            )
         self.calls.append({k: v[0] for k, v in parse_qs(request.content.decode()).items()})
         return httpx.Response(201, json={"sid": "CA1"})
 
@@ -252,7 +254,13 @@ async def test_a_refused_call_is_recorded_and_can_be_tried_again(voice: Voice) -
     conversation_id, _ = await voice.start(voice.ndr("CUSTOMER_NOT_REACHABLE", "en"))
     voice.twilio.fail = True
     assert await console_call(voice, conversation_id) == "failed"
-    assert TimelineEventType.VOICE_CALL_FAILED in await voice.events(conversation_id)
+    [error] = await voice.run(
+        select(TimelineEvent.data).where(
+            TimelineEvent.conversation_id == uuid.UUID(conversation_id),
+            TimelineEvent.type == TimelineEventType.VOICE_CALL_FAILED,
+        )
+    )
+    assert error == {"error": "http_400_code_21219: The number [number] is unverified."}
 
     voice.twilio.fail = False
     assert await console_call(voice, conversation_id) == "called"

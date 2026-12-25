@@ -10,6 +10,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import re
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -182,12 +183,7 @@ class VoiceCalls:
             return type(error).__name__
         if response.is_success:
             return None
-        # Twilio's code only: its message text can quote the number.
-        try:
-            code = response.json().get("code")
-        except ValueError:
-            code = None
-        return f"http_{response.status_code}" + (f"_code_{code}" if code else "")
+        return _why(response)
 
     # Answering it
 
@@ -230,6 +226,22 @@ class VoiceCalls:
             return speech.tell(texts, speech.BYE[view.language], view.language)
         action = f"{self.base_url}/api/voice/{view.conversation_id}/key?after={_last_id(view)}"
         return speech.ask(texts, labels, view.language, action)
+
+
+def _why(response: httpx.Response) -> str:
+    """Twilio's reason, with every number blanked: its message can quote a phone number,
+    and the timeline and logs must hold none."""
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return f"http_{response.status_code}"
+    code = body.get("code")
+    message = body.get("message") or body.get("detail") or body.get("title") or ""
+    message = re.sub(r"\+?\d[\d\s().-]{3,}\d", "[number]", str(message))[:200]
+    reason = f"http_{response.status_code}" + (f"_code_{code}" if code else "")
+    return f"{reason}: {message}" if message else reason
 
 
 def _last_id(view: ChatView) -> int:
