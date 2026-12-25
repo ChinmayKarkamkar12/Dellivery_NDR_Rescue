@@ -71,7 +71,7 @@ RTO rate, reach and time to resolve need real traffic. In the first week, compar
 ## Scope
 
 - **In:** NDR ingestion, web chat in four languages, confirmed write-back, one reminder, desk console with takeover, metrics, evaluation.
-- **Out for now:** real WhatsApp, voice calls (stretch goal).
+- **Out for now:** real WhatsApp. Voice calls after silence are optional, to one demo number only.
 
 ## Risks
 

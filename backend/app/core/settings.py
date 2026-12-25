@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Self
 
 from cryptography.fernet import Fernet
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOCAL_ONLY_MARKER = b"LOCAL-ONLY"
@@ -61,6 +61,17 @@ class Settings(BaseSettings):
     # same again. 2 hours in production; set 60 for a demo.
     reminder_delay_s: int = Field(default=7200, ge=10)
     reminder_sweep_s: float = Field(default=15.0, gt=0)
+    # A real call, through Twilio, to a customer who stayed silent. Off unless all are set.
+    twilio_account_sid: str | None = None
+    twilio_auth_token: SecretStr | None = None
+    twilio_from_number: str | None = None
+    # Every call rings this number, never the customer's: sandbox customers are made up.
+    voice_call_to: SecretStr | None = None
+    voice_calls_per_day: int = Field(default=5, ge=0)
+    # Where Twilio reaches this app. Render sets RENDER_EXTERNAL_URL by itself.
+    public_base_url: str | None = Field(
+        default=None, validation_alias=AliasChoices("public_base_url", "render_external_url")
+    )
     # "Try a demo chat": makes a fresh NDR on the TMS sandbox with TMS_API_KEY. Sandbox only.
     demo_chat_enabled: bool = False
     # Runs the background worker inside the web process, for hosts with no worker on the

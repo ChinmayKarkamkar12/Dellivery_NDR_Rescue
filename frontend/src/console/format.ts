@@ -81,6 +81,8 @@ export function describe(type: string, data: Record<string, unknown>) {
     tms_retry: ["TMS retry", [text("operation"), text("outcome")].filter(Boolean).join(": "), true],
     tms_reconciled: ["Checked the TMS after a lost answer", text("operation"), true],
     reminder_sent: ["Reminder recorded"],
+    voice_call: ["Phone call placed", text("by").replaceAll("_", " ")],
+    voice_call_failed: ["Phone call failed", text("error"), true],
     takeover_started: ["Taken over", text("by"), true],
     takeover_ended: ["Handed back to the bot", text("by")],
     pii_revealed: ["Personal details revealed", text("by"), true],

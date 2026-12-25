@@ -10,7 +10,7 @@ import httpx
 from fastapi import FastAPI
 
 from app.agent.runtime import build_runtime
-from app.api import chat, console, health, ops, webhooks
+from app.api import chat, console, health, ops, voice, webhooks
 from app.api import eval as eval_hooks
 from app.api.frontend import mount_frontend
 from app.console.takeover import TakeoverService
@@ -46,9 +46,10 @@ def create_app(
     settings: Settings | None = None,
     *,
     tms_transport: httpx.AsyncBaseTransport | None = None,
+    voice_transport: httpx.AsyncBaseTransport | None = None,
     now: Callable[[], datetime] | None = None,
 ) -> FastAPI:
-    """`tms_transport` and `now` are for tests only."""
+    """`tms_transport`, `voice_transport` and `now` are for tests only."""
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
@@ -65,11 +66,13 @@ def create_app(
                 app.state.redis,
                 app.state.cipher,
                 tms_transport=tms_transport,
+                voice_transport=voice_transport,
                 now=now or (lambda: datetime.now(UTC)),
             ) as runtime:
                 app.state.orchestrator = runtime.orchestrator
                 app.state.reminders = runtime.reminders
                 app.state.chat = runtime.chat
+                app.state.voice = runtime.voice
                 app.state.takeovers = TakeoverService(
                     app.state.sessions,
                     app.state.cipher,
@@ -110,6 +113,8 @@ def create_app(
     app.include_router(health.router)
     app.include_router(webhooks.router)
     app.include_router(chat.router)
+    if settings.twilio_auth_token is not None:
+        app.include_router(voice.router)
     if settings.eval_hooks_enabled:
         app.include_router(eval_hooks.router)
     if settings.console_password is not None:

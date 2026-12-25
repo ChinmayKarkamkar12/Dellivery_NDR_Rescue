@@ -41,6 +41,8 @@ export interface Detail {
   needs_human: boolean;
   bot_paused: boolean;
   assigned_to: string | null;
+  /** True when a real phone call is set up on the server. */
+  can_call?: boolean;
   shipment: {
     awb: string;
     brand: string;

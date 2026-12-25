@@ -8,7 +8,7 @@ timeline refuses a second `reminder_sent` for one conversation.
 import asyncio
 import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
@@ -38,12 +38,14 @@ class ReminderSweeper:
         interval_s: float = 15.0,
         batch: int = 100,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        on_no_response: Callable[[uuid.UUID], Awaitable[object]] | None = None,
     ) -> None:
         self._sessions = sessions
         self._orchestrator = orchestrator
         self._interval_s = interval_s
         self._batch = batch
         self._now = now
+        self._on_no_response = on_no_response
 
     async def due(self, seen: set[uuid.UUID]) -> list[uuid.UUID]:
         async with self._sessions() as session:
@@ -75,7 +77,7 @@ class ReminderSweeper:
 
     async def _one(self, conversation_id: uuid.UUID) -> str:
         try:
-            return await self._orchestrator.remind(conversation_id) or "skipped"
+            outcome = await self._orchestrator.remind(conversation_id) or "skipped"
         except LockTimeout:
             return "busy"  # the customer is mid-turn; their message resets the clock
         except Exception:
@@ -87,6 +89,12 @@ class ReminderSweeper:
                     .values(reminder_due_at=self._now() + RETRY_AFTER)
                 )
             return "failed"
+        if outcome == "no_response" and self._on_no_response is not None:
+            try:
+                await self._on_no_response(conversation_id)
+            except Exception:
+                logger.exception("voice_call_error", conversation_id=str(conversation_id))
+        return outcome
 
     async def run(self) -> None:
         """Until cancelled. One bad pass is logged and the next one tries again."""

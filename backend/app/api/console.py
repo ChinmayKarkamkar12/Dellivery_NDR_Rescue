@@ -29,6 +29,7 @@ from app.core.settings import Environment, Settings, split_list
 from app.db.enums import ConversationState, Language, ReasonCode
 from app.db.repositories import OutboxRepository
 from app.llm.pool import KeyPool, KeyState, pool_keys
+from app.voice.service import VoiceCalls
 
 COOKIE = "console_session"
 FAILED_LOGINS = 30  # wrong passwords per client address in five minutes
@@ -250,7 +251,7 @@ async def _detail(request: Request, conversation_id: uuid.UUID) -> dict[str, Any
         detail = await queries.conversation_detail(session, cipher, conversation_id)
     if detail is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown conversation")
-    return asdict(detail)
+    return {**asdict(detail), "can_call": request.app.state.voice is not None}
 
 
 @router.get("/conversations/{conversation_id}")
@@ -291,6 +292,18 @@ async def hand_back(conversation_id: uuid.UUID, request: Request, user: User) ->
     except ConversationNotFound:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown conversation") from None
     return await _detail(request, conversation_id)
+
+
+@router.post("/conversations/{conversation_id}/call")
+async def call_customer(conversation_id: uuid.UUID, request: Request, user: User) -> dict[str, str]:
+    """Ring the demo phone about this conversation. One call each, with a daily limit."""
+    calls: VoiceCalls | None = request.app.state.voice
+    if calls is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Calling is not set up")
+    try:
+        return {"result": await calls.call(conversation_id, by=user)}
+    except ConversationNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown conversation") from None
 
 
 class Reply(BaseModel):

@@ -199,11 +199,18 @@ Each shipment's timeline is append-only and records every step: the NDR, each me
 </details>
 
 <details>
-<summary><b>Voice (demo)</b></summary>
+<summary><b>Voice</b></summary>
 
 In the customer chat, **Try it as a voice call** reads the assistant's messages aloud with the browser's speech engine and takes answers as keypad digits, through the same path as typed replies. No call is placed, and which languages can be spoken depends on the voices installed on the device.
 
-Future work: real outbound calls to customers who don't answer the chat (Twilio or Exotel with keypad input), which needs a telephony account and caller registration.
+**Real call after silence (optional).** With Twilio set up, a customer who ignores the chat and its one reminder gets a phone call. It reads the last messages and takes keypad answers, through the same read-back and confirmation as the chat. The console also has a **Call the demo phone** button.
+
+- Every call rings the one number in `VOICE_CALL_TO`, never the number on the shipment, because sandbox customers are made up.
+- One call per conversation, `VOICE_CALLS_PER_DAY` in total (default 5), and automatic calls only from 9 am to 9 pm IST.
+- Twilio's webhooks must carry its signature. The call's messages, which can include an address being confirmed, pass through Twilio.
+- Settings: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `VOICE_CALL_TO`, and `PUBLIC_BASE_URL` (Render provides its own). With any missing, nothing calls.
+
+A trial Twilio account calls only verified numbers. Calling real customers would need a paid account and compliance with India's calling rules.
 
 </details>
 

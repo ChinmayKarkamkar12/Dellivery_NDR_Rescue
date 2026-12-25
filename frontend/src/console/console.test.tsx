@@ -112,6 +112,20 @@ test("take over, see a refused reply explained, and hand back", async () => {
   await waitFor(() => expect(screen.queryByLabelText("Reply to the customer")).toBeNull());
 });
 
+test("the call button shows only when calling is set up, and says what happened", async () => {
+  const fetch = vi.fn((url: string) =>
+    url.endsWith("/call")
+      ? reply({ result: "already_called" })
+      : reply({ ...DETAIL, can_call: true }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  render(<Conversation id="c1" />);
+
+  fireEvent.click(await screen.findByRole("button", { name: /Call the demo phone/ }));
+
+  expect((await screen.findByRole("status")).textContent).toContain("already been called");
+});
+
 test("rows sort by any column, both ways", () => {
   const row = (awb: string, at: string) => ({ awb, last_activity_at: at }) as Row;
   const rows = [row("B", "2026-12-02"), row("A", "2026-12-03"), row("C", "2026-12-01")];

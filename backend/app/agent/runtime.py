@@ -17,6 +17,7 @@ from app.core.settings import Settings, split_list
 from app.llm.factory import build_router
 from app.tms.client import create_http_client
 from app.tms.registry import TmsClients
+from app.voice.service import VoiceCalls
 from app.workers.outbox import OutboxProcessor
 from app.workers.reminders import ReminderSweeper
 
@@ -28,6 +29,7 @@ class Runtime:
     clients: TmsClients
     reminders: ReminderSweeper
     chat: ChatService
+    voice: VoiceCalls | None
 
 
 @asynccontextmanager
@@ -38,12 +40,14 @@ async def build_runtime(
     cipher: PiiCipher,
     *,
     tms_transport: httpx.AsyncBaseTransport | None = None,
+    voice_transport: httpx.AsyncBaseTransport | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> AsyncIterator[Runtime]:
-    """`tms_transport` and `now` are for tests: a fake TMS and a fixed clock."""
+    """`tms_transport`, `voice_transport` and `now` are for tests: fakes and a fixed clock."""
     async with (
         create_http_client(settings.tms_base_url, tms_transport) as tms_http,
         httpx.AsyncClient(follow_redirects=False) as llm_http,
+        httpx.AsyncClient(follow_redirects=False, transport=voice_transport) as voice_http,
     ):
         clients = TmsClients(tms_http, redis, cipher, sessions, now=now)
         outbox = OutboxProcessor(sessions, cipher, clients)
@@ -56,13 +60,51 @@ async def build_runtime(
         orchestrator = Orchestrator(
             sessions, redis, cipher, Extractor(router), clients, outbox, config, now=now
         )
-        reminders = ReminderSweeper(
-            sessions, orchestrator, interval_s=settings.reminder_sweep_s, now=now
-        )
         demo_key = (
             settings.tms_api_key.get_secret_value()
             if settings.demo_chat_enabled and settings.tms_api_key is not None
             else None
         )
         chat = ChatService(sessions, cipher, orchestrator, clients, demo_key, now=now)
-        yield Runtime(orchestrator, outbox, clients, reminders, chat)
+        voice = _voice(settings, sessions, chat, orchestrator, voice_http, now)
+        reminders = ReminderSweeper(
+            sessions,
+            orchestrator,
+            interval_s=settings.reminder_sweep_s,
+            now=now,
+            on_no_response=voice.call if voice else None,
+        )
+        yield Runtime(orchestrator, outbox, clients, reminders, chat, voice)
+
+
+def _voice(
+    settings: Settings,
+    sessions: async_sessionmaker[AsyncSession],
+    chat: ChatService,
+    orchestrator: Orchestrator,
+    http: httpx.AsyncClient,
+    now: Callable[[], datetime],
+) -> VoiceCalls | None:
+    """None unless every part of the calling setup is there."""
+    sid, token = settings.twilio_account_sid, settings.twilio_auth_token
+    sender, to = settings.twilio_from_number, settings.voice_call_to
+    base = settings.public_base_url
+    if not (sid and token and sender and to and base):
+        return None
+
+    def number(value: str) -> str:
+        return "".join(value.split()).replace("-", "")  # a pasted number may have spaces
+
+    return VoiceCalls(
+        sessions,
+        chat,
+        orchestrator,
+        http,
+        account_sid=sid.strip(),
+        auth_token=token.get_secret_value().strip(),
+        from_number=number(sender),
+        to_number=number(to.get_secret_value()),
+        base_url=base,
+        per_day=settings.voice_calls_per_day,
+        now=now,
+    )

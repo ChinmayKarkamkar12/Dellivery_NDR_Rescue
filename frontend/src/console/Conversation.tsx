@@ -45,6 +45,14 @@ function Chat({ messages }: { messages: Message[] }) {
   );
 }
 
+const CALL_RESULTS: Record<string, string> = {
+  called: "Calling now",
+  already_called: "This conversation has already been called",
+  daily_limit: "Today's call limit is used up",
+  not_allowed: "Can't call: opted out, taken over, or nothing left to ask",
+  failed: "The call could not be placed (see the timeline)",
+};
+
 export function Timeline({ events }: { events: Detail["timeline"] }) {
   return (
     <ol aria-label="Timeline" className="flex flex-col">
@@ -78,6 +86,21 @@ export function Conversation({ id }: { id: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const paused = data?.bot_paused ?? false;
+  const [called, setCalled] = useState<string | null>(null);
+
+  async function ring() {
+    setBusy(true);
+    setCalled(null);
+    try {
+      const { result } = await call<{ result: string }>(`/conversations/${id}/call`, {});
+      setCalled(CALL_RESULTS[result] ?? result);
+      void reload();
+    } catch (failure) {
+      setCalled(failure instanceof Error ? failure.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const act = useCallback(
     async (path: string, body: unknown = {}) => {
@@ -163,6 +186,16 @@ export function Conversation({ id }: { id: string }) {
         </span>
         {data.needs_human && <NeedsHuman />}
         {shipment.opted_out && <span className="text-sm font-semibold">Opted out</span>}
+        {data.can_call && (
+          <button type="button" className={plainButton} disabled={busy} onClick={() => void ring()}>
+            📞 Call the demo phone
+          </button>
+        )}
+        {called && (
+          <span role="status" className="text-sm">
+            {called}
+          </span>
+        )}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">

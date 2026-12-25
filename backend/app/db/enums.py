@@ -79,6 +79,8 @@ class TimelineEventType(StrEnum):
     TMS_RETRY = "tms_retry"
     TMS_RECONCILED = "tms_reconciled"
     REMINDER_SENT = "reminder_sent"
+    VOICE_CALL = "voice_call"
+    VOICE_CALL_FAILED = "voice_call_failed"
     TAKEOVER_STARTED = "takeover_started"
     TAKEOVER_ENDED = "takeover_ended"
     PII_REVEALED = "pii_revealed"
