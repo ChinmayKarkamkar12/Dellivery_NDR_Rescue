@@ -57,6 +57,8 @@ Tap-to-answer chips, a confirm card, a typing indicator and live updates work on
 
 ## The ops console
 
+**Demo sign-in** for the [live console](https://dellivery-ndr-rescue-qfw5.onrender.com/console): user `ops`, password `12345678`. It is public and holds sandbox test data only.
+
 A person can take over at any moment. The bot stays quiet until the conversation is handed back.
 
 <img src="docs/images/takeover.gif" alt="Left: the agent takes over and replies. Right: the customer's phone receives the reply" width="100%">
@@ -208,7 +210,7 @@ Future work: real outbound calls to customers who don't answer the chat (Twilio 
 <details>
 <summary><b>Ops console</b></summary>
 
-`/console`, signed in as `CONSOLE_USER` (default `ops`) with `CONSOLE_PASSWORD` (8+ characters; without it the console's API is off). The demo password is shared privately, not in this repository.
+`/console`, signed in as `CONSOLE_USER` (default `ops`) with `CONSOLE_PASSWORD` (8+ characters; without it the console's API is off). The demo sign-in is under [The ops console](#the-ops-console).
 
 - **Live:** every conversation, updating over Server-Sent Events, with filters for brand, NDR reason, status, language, needs human and date, AWB search, sorting and keyboard shortcuts (`/` search, `j`/`k` move, Enter open).
 - **Conversation:** the chat, the shipment and the timeline. Names, phones, addresses and message text are masked until **Reveal**, which is written to the timeline first.
