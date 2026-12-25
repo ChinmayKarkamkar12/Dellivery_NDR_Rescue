@@ -33,8 +33,8 @@ logger = get_logger(__name__)
 
 API = "https://api.twilio.com/2010-04-01/Accounts"
 CALL_HOURS = range(9, 21)  # IST; automatic calls only
-# Twilio gives up on a webhook after 15 seconds, and a write can take longer.
-REPLY_WAIT_S = 11.0
+# A trial account waits 5 seconds for an answer (15 otherwise), and a write can take longer.
+REPLY_WAIT_S = 3.5
 # Only while the bot is waiting for this customer.
 _CALLABLE = frozenset(
     {
@@ -159,7 +159,9 @@ class VoiceCalls:
         if placed > await count(TimelineEventType.VOICE_CALL_FAILED, here):
             return CallResult.ALREADY_CALLED  # a failed one may be tried again
         today = TimelineEvent.created_at > func.now() - timedelta(days=1)
-        if await count(TimelineEventType.VOICE_CALL, today) >= self._per_day:
+        # A refused call used no minutes, so it doesn't count.
+        used = await count(TimelineEventType.VOICE_CALL, today)
+        if used - await count(TimelineEventType.VOICE_CALL_FAILED, today) >= self._per_day:
             return CallResult.DAILY_LIMIT
         return None
 
@@ -169,13 +171,11 @@ class VoiceCalls:
             response = await self._http.post(
                 f"{API}/{self._sid}/Calls.json",
                 auth=(self._sid, self._token),
+                # Nothing more: a trial account refuses a call with other settings.
                 data={
                     "To": self._to,
                     "From": self._from,
                     "Url": f"{self.base_url}/api/voice/{conversation_id}",
-                    "Method": "POST",
-                    "Timeout": "30",
-                    "TimeLimit": "180",
                 },
                 timeout=10.0,
             )

@@ -171,6 +171,7 @@ async def test_silence_places_one_call_to_the_configured_number(voice: Voice) ->
     await voice.fall_silent()  # further sweeps must not call again
 
     [call] = voice.calls_for(conversation_id)
+    assert set(call) == {"To", "From", "Url"}  # a trial account refuses anything else
     assert call["To"] == OWN_PHONE  # never the number on the shipment
     assert call["Url"] == f"{BASE}/api/voice/{conversation_id}"
     assert TimelineEventType.VOICE_CALL in await voice.events(conversation_id)
