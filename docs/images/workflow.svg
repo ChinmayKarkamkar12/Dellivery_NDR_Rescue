@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 150" width="1040" height="150" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="How a failed delivery is rescued">
+<rect width="1040" height="150" rx="14" fill="#0f172a"/>
+<line x1="90.0" y1="120" x2="950.0" y2="120" stroke="#334155" stroke-width="3" stroke-dasharray="6 7"><animate attributeName="stroke-dashoffset" from="26" to="0" dur="1s" repeatCount="indefinite"/></line>
+<rect x="15" y="22" width="150" height="72" rx="10" fill="#1e293b" stroke="#14b8a6" stroke-width="1.5"><animate attributeName="fill" values="#0f766e;#1e293b;#1e293b" keyTimes="0;0.167;1" calcMode="discrete" dur="9.0s" repeatCount="indefinite"/></rect>
+<text x="90.0" y="53" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700">Delivery fails</text>
+<text x="90.0" y="76" text-anchor="middle" fill="#cbd5e1" font-size="12.5">TMS reports an NDR</text>
+<circle cx="90.0" cy="120" r="5" fill="#14b8a6"/>
+<rect x="187" y="22" width="150" height="72" rx="10" fill="#1e293b" stroke="#14b8a6" stroke-width="1.5"><animate attributeName="fill" values="#1e293b;#0f766e;#1e293b;#1e293b" keyTimes="0;0.167;0.333;1" calcMode="discrete" dur="9.0s" repeatCount="indefinite"/></rect>
+<text x="262.0" y="53" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700">Message</text>
+<text x="262.0" y="76" text-anchor="middle" fill="#cbd5e1" font-size="12.5">in their language</text>
+<circle cx="262.0" cy="120" r="5" fill="#14b8a6"/>
+<rect x="359" y="22" width="150" height="72" rx="10" fill="#1e293b" stroke="#14b8a6" stroke-width="1.5"><animate attributeName="fill" values="#1e293b;#0f766e;#1e293b;#1e293b" keyTimes="0;0.333;0.500;1" calcMode="discrete" dur="9.0s" repeatCount="indefinite"/></rect>
+<text x="434.0" y="53" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700">Understand</text>
+<text x="434.0" y="76" text-anchor="middle" fill="#cbd5e1" font-size="12.5">rules, then LLM</text>
+<circle cx="434.0" cy="120" r="5" fill="#14b8a6"/>
+<rect x="531" y="22" width="150" height="72" rx="10" fill="#1e293b" stroke="#14b8a6" stroke-width="1.5"><animate attributeName="fill" values="#1e293b;#0f766e;#1e293b;#1e293b" keyTimes="0;0.500;0.667;1" calcMode="discrete" dur="9.0s" repeatCount="indefinite"/></rect>
+<text x="606.0" y="53" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700">Read back</text>
+<text x="606.0" y="76" text-anchor="middle" fill="#cbd5e1" font-size="12.5">customer says yes</text>
+<circle cx="606.0" cy="120" r="5" fill="#14b8a6"/>
+<rect x="703" y="22" width="150" height="72" rx="10" fill="#1e293b" stroke="#14b8a6" stroke-width="1.5"><animate attributeName="fill" values="#1e293b;#0f766e;#1e293b;#1e293b" keyTimes="0;0.667;0.833;1" calcMode="discrete" dur="9.0s" repeatCount="indefinite"/></rect>
+<text x="778.0" y="53" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700">Write once</text>
+<text x="778.0" y="76" text-anchor="middle" fill="#cbd5e1" font-size="12.5">outbox to TMS</text>
+<circle cx="778.0" cy="120" r="5" fill="#14b8a6"/>
+<rect x="875" y="22" width="150" height="72" rx="10" fill="#1e293b" stroke="#14b8a6" stroke-width="1.5"><animate attributeName="fill" values="#1e293b;#15803d;#15803d" keyTimes="0;0.833;1" calcMode="discrete" dur="9.0s" repeatCount="indefinite"/></rect>
+<text x="950.0" y="53" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="700">Rescued</text>
+<text x="950.0" y="76" text-anchor="middle" fill="#cbd5e1" font-size="12.5">courier retries</text>
+<circle cx="950.0" cy="120" r="5" fill="#14b8a6"/>
+<circle cy="120" r="9" fill="#f59e0b"><animate attributeName="cx" from="90.0" to="950.0" dur="9.0s" repeatCount="indefinite"/></circle></svg>
