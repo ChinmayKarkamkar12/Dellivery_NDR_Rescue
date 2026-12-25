@@ -1,6 +1,7 @@
 """What a call says, as TwiML. The chat messages are read out as they are; only the keypad
 menu and the closing lines are written here, in all four languages."""
 
+import re
 from collections.abc import Sequence
 from xml.sax.saxutils import escape, quoteattr
 
@@ -8,12 +9,13 @@ from app.db.enums import Language
 
 EN, HI, HG, TA = Language.EN, Language.HI, Language.HINGLISH, Language.TA
 
-# (language, voice). Aditi reads both Indian English and Hindi, so it suits Hinglish too.
+# (language, voice): Twilio's natural-sounding voices. Kajal speaks both Indian English and
+# Hindi, so she suits Hinglish too.
 VOICES = {
-    EN: ("en-IN", "Polly.Aditi"),
-    HI: ("hi-IN", "Polly.Aditi"),
-    HG: ("en-IN", "Polly.Aditi"),
-    TA: ("ta-IN", "Google.ta-IN-Standard-C"),
+    EN: ("en-IN", "Polly.Kajal-Neural"),
+    HI: ("hi-IN", "Polly.Kajal-Neural"),
+    HG: ("en-IN", "Polly.Kajal-Neural"),
+    TA: ("ta-IN", "Google.ta-IN-Chirp3-HD-Aoede"),
 }
 _PRESS = {
     EN: "For {label}, press {digit}.",
@@ -21,7 +23,7 @@ _PRESS = {
     HG: "{label} ke liye {digit} dabaiye.",
     TA: "{label} என்றால் {digit} ஐ அழுத்தவும்.",
 }
-# A dash between two hours in a chip label, said as a word.
+# A dash between two hours, said as a word.
 _TO = {EN: " to ", HI: " से ", HG: " se ", TA: " முதல் "}
 BYE = {
     EN: "Thank you. You can also reply in the chat. Goodbye.",
@@ -37,14 +39,19 @@ WORKING = {
 }
 
 
+_RANGE = re.compile(r"(?<=\d)\s*[-–]\s*(?=\d)")  # noqa: RUF001 - an en dash
+_PAUSE = '<Pause length="1"/>'
+
+
 def say(text: str, language: Language) -> str:
     code, voice = VOICES[language]
+    text = _RANGE.sub(_TO[language], text)
     return f"<Say language={quoteattr(code)} voice={quoteattr(voice)}>{escape(text)}</Say>"
 
 
 def options(labels: Sequence[str], language: Language) -> str:
     return " ".join(
-        _PRESS[language].format(label=label.replace("–", _TO[language]), digit=digit)  # noqa: RUF001
+        _PRESS[language].format(label=label, digit=digit)
         for digit, label in enumerate(labels, start=1)
     )
 
@@ -58,7 +65,7 @@ def ask(texts: Sequence[str], labels: Sequence[str], language: Language, action:
     spoken = "".join(say(text, language) for text in texts)
     gather = (
         f'<Gather numDigits="1" timeout="8" method="POST" action={quoteattr(action)}>'
-        f"{spoken}{say(options(labels, language), language)}</Gather>"
+        f"{spoken}{_PAUSE}{say(options(labels, language), language)}</Gather>"
     )
     return response(gather, say(BYE[language], language))
 
