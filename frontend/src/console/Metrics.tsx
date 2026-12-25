@@ -127,7 +127,7 @@ export function Metrics() {
         <Stat
           label="Cost per rescue"
           value={data.cost.per_rescue_inr === null ? "–" : `₹${data.cost.per_rescue_inr}`}
-          hint={`model ₹${data.cost.llm_inr} + ${data.cost.messages} messages ₹${data.cost.messaging_inr} (assumed price)`}
+          hint={`all rescues together: model ₹${data.cost.llm_inr} + ${data.cost.messages} messages ₹${data.cost.messaging_inr} (assumed price)`}
         />
       </dl>
 

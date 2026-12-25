@@ -82,10 +82,10 @@ test("bot lines are the bot's own templates, in every language", () => {
   }
 });
 
-test("the main actions lead to the chat and the eval hooks", () => {
+test("the main actions lead to the chat and the console, with no API commands on the page", () => {
   reducedMotion(true);
   render(<Landing today={TUESDAY} />);
   expect(screen.getByRole("link", { name: "Try the customer chat" }).getAttribute("href")).toBe("/chat");
-  expect(screen.getByRole("link", { name: "Call the eval hooks" }).getAttribute("href")).toBe("#try");
-  expect(screen.getByText(/\/api\/eval\/conversations \\/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open the ops console" }).getAttribute("href")).toBe("/console");
+  expect(screen.queryByText(/api\/eval/)).toBeNull();
 });

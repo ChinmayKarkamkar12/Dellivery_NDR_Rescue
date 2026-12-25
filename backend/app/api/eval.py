@@ -8,6 +8,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from redis.asyncio import Redis
 
 from app.agent.lock import LockTimeout
 from app.agent.orchestrator import (
@@ -16,11 +17,17 @@ from app.agent.orchestrator import (
     Orchestrator,
     TmsKeyRejected,
 )
+from app.api.limits import client_address, count
 from app.core.logging import get_logger
 from app.tms.errors import TmsError
 
 router = APIRouter(prefix="/api/eval", tags=["eval"])
 logger = get_logger(__name__)
+
+# Far above what a grader or the load test needs; they only stop a flood.
+STARTS_PER_MINUTE = 120  # per client address
+STARTS_PER_MINUTE_TOTAL = 300  # across everyone, whatever address they claim
+TURNS_PER_MINUTE = 60  # per conversation: each turn can cost a model call
 
 
 class _Body(BaseModel):
@@ -54,8 +61,19 @@ def _orchestrator(request: Request) -> Orchestrator:
     return orchestrator
 
 
+def _too_many() -> HTTPException:
+    return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests; wait a minute")
+
+
 @router.post("/conversations", response_model=Started)
 async def start_conversation(body: StartConversation, request: Request) -> Started:
+    redis: Redis = request.app.state.redis
+    # The visitor's own limit first, so one who is over it doesn't use up everyone's.
+    if (
+        await count(redis, f"eval-starts:{client_address(request)}", 60) > STARTS_PER_MINUTE
+        or await count(redis, "eval-starts:all", 60) > STARTS_PER_MINUTE_TOTAL
+    ):
+        raise _too_many()
     try:
         conversation_id, texts = await _orchestrator(request).start_for_awb(
             body.awb.strip(), body.tms_api_key.get_secret_value().strip()
@@ -78,6 +96,9 @@ async def send_message(conversation_id: str, body: CustomerMessage, request: Req
         parsed = uuid.UUID(conversation_id)
     except ValueError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown conversation") from None
+    redis: Redis = request.app.state.redis
+    if await count(redis, f"eval-turns:{parsed}", 60) > TURNS_PER_MINUTE:
+        raise _too_many()
     try:
         texts = await _orchestrator(request).handle(parsed, body.text)
     except ConversationNotFound:

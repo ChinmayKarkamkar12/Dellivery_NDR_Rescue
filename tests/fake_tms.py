@@ -95,7 +95,7 @@ class FakeTms:
             if request.url.path == "/v1/sandbox/tenants":
                 return await call_next(request)
             auth = request.headers.get("Authorization", "")
-            if not auth.startswith("Bearer "):
+            if not auth.startswith("Bearer ") or auth.removeprefix("Bearer ") == "rejected-key":
                 return JSONResponse({"error": "unauthorized"}, 401)
             if self.rate_limit is not None:
                 calls, now = self._calls[auth], time.monotonic()

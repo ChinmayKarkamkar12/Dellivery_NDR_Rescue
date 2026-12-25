@@ -14,9 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.agent.templates import TEMPLATES, Template
+from app.api import eval as eval_api
+from app.core.security import PiiCipher
 from app.core.settings import Settings
 from app.db.enums import ConversationState, Direction, Language
-from app.db.models import Conversation, Message
+from app.db.models import Conversation, Message, TmsAccount
 from app.main import create_app
 from tests.conftest import ClientFactory
 from tests.factories import ndr_event
@@ -124,6 +126,58 @@ async def test_unknown_awb_is_a_clear_404(hooks: Hooks) -> None:
     )
     assert response.status_code == 404
     assert response.json() == {"detail": "No NDR found for this AWB"}
+
+
+async def _accounts(db_url: str, key: str, settings: Settings) -> int:
+    key_hash = PiiCipher.from_settings(settings).api_key_hash(key)
+    engine = create_async_engine(db_url, poolclass=NullPool)
+    async with AsyncSession(engine) as session:
+        rows = await session.scalars(select(TmsAccount).where(TmsAccount.api_key_hash == key_hash))
+        found = len(rows.all())
+    await engine.dispose()
+    return found
+
+
+async def test_a_key_is_saved_only_once_the_tms_accepts_it(
+    hooks: Hooks, settings: Settings, committed_url: str
+) -> None:
+    awb = hooks.ndr("CUSTOMER_NOT_REACHABLE")
+    rejected = await hooks.client.post(
+        "/api/eval/conversations", json={"awb": awb, "tms_api_key": "rejected-key"}
+    )
+    assert rejected.status_code == 400
+    assert await _accounts(committed_url, "rejected-key", settings) == 0
+    await hooks.client.post(
+        "/api/eval/conversations", json={"awb": "NO-SUCH-AWB", "tms_api_key": hooks.key}
+    )
+    assert await _accounts(committed_url, hooks.key, settings) == 0
+    await hooks.start(awb)
+    assert await _accounts(committed_url, hooks.key, settings) == 1
+
+
+async def test_a_flood_of_starts_from_one_address_is_refused(
+    hooks: Hooks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(eval_api, "STARTS_PER_MINUTE", 2)
+    address = {"X-Forwarded-For": f"test-{uuid.uuid4().hex}"}
+    body = {"awb": "NO-SUCH-AWB", "tms_api_key": hooks.key}
+    codes = [
+        (await hooks.client.post("/api/eval/conversations", json=body, headers=address)).status_code
+        for _ in range(3)
+    ]
+    assert codes == [404, 404, 429]
+
+
+async def test_a_flood_of_turns_in_one_conversation_is_refused(
+    hooks: Hooks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(eval_api, "TURNS_PER_MINUTE", 1)
+    conversation_id, _ = await hooks.start(hooks.ndr("CUSTOMER_NOT_REACHABLE"))
+    await hooks.say(conversation_id, "hello")
+    again = await hooks.client.post(
+        f"/api/eval/conversations/{conversation_id}/messages", json={"text": "hello"}
+    )
+    assert again.status_code == 429
 
 
 @pytest.mark.parametrize("conversation_id", [str(uuid.uuid4()), "not-a-uuid"])

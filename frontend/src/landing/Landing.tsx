@@ -65,7 +65,7 @@ function TopBar() {
       </a>
       <nav aria-label="Main" className="flex items-center gap-5 text-sm font-medium">
         <a href="#try" className="hidden text-slate-600 hover:text-ink sm:inline dark:text-slate-300 dark:hover:text-white">
-          For evaluators
+          Try it
         </a>
         <a href="/console" onClick={go("/console")} className="text-slate-600 hover:text-ink dark:text-slate-300 dark:hover:text-white">
           Ops console
@@ -111,8 +111,8 @@ function Hero({ today }: { today: Date }) {
           >
             Try the customer chat
           </a>
-          <a href="#try" className="font-semibold text-primary underline-offset-4 hover:underline dark:text-teal-300">
-            Call the eval hooks
+          <a href="/console" onClick={go("/console")} className="font-semibold text-primary underline-offset-4 hover:underline dark:text-teal-300">
+            Open the ops console
           </a>
         </div>
       </div>
@@ -300,15 +300,13 @@ function WhenThingsGoWrong() {
 }
 
 function TryIt() {
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
   return (
     <section id="try" aria-labelledby="try-title" className="scroll-mt-6 bg-ink text-slate-100 dark:bg-black">
       <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8">
         <h2 id="try-title" className="text-2xl font-bold tracking-tight text-white">
           Try it yourself
         </h2>
-        <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_1.4fr] [&>*]:min-w-0">
-          <div className="space-y-6">
+        <div className="mt-8 grid gap-10 md:grid-cols-3 [&>*]:min-w-0">
             <div>
               <h3 className="font-semibold text-white">Customer chat</h3>
               <p className="mt-1.5 text-slate-300">
@@ -343,31 +341,9 @@ function TryIt() {
                 </li>
               </ul>
             </div>
-          </div>
-          <div>
-            <h3 className="font-semibold text-white">Eval hooks</h3>
-            <p className="mt-1.5 text-slate-300">
-              Start a conversation for any sandbox AWB, then send the customer's messages. A reply comes back only after any TMS
-              change has been written.
-            </p>
-            <Code>{`curl -X POST ${origin}/api/eval/conversations \\
-  -H 'content-type: application/json' \\
-  -d '{"awb": "<AWB>", "tms_api_key": "<key>"}'`}</Code>
-            <Code>{`curl -X POST ${origin}/api/eval/conversations/<id>/messages \\
-  -H 'content-type: application/json' \\
-  -d '{"text": "kal shaam 6 baje bhej do"}'`}</Code>
-          </div>
         </div>
       </div>
     </section>
-  );
-}
-
-function Code({ children }: { children: string }) {
-  return (
-    <pre className="mt-4 overflow-x-auto rounded-md border border-white/10 bg-white/5 p-4 font-mono text-[0.8rem] leading-relaxed text-teal-100">
-      <code>{children}</code>
-    </pre>
   );
 }
 

@@ -44,6 +44,12 @@ class TmsAccountRepository:
         self._session = session
         self._cipher = cipher
 
+    async def find(self, api_key: str) -> int | None:
+        key_hash = self._cipher.api_key_hash(api_key)
+        return await self._session.scalar(
+            select(TmsAccount.id).where(TmsAccount.api_key_hash == key_hash)
+        )
+
     async def get_or_create(self, api_key: str, label: str) -> int:
         key_hash = self._cipher.api_key_hash(api_key)
         await self._session.execute(

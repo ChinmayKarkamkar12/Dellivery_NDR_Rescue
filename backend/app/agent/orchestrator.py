@@ -185,10 +185,10 @@ class Orchestrator:
     ) -> tuple[uuid.UUID, list[str]]:
         """Read the AWB's NDR from the TMS with this key, store it, and send the opener.
         `language` overrides the customer's preferred one for the opener (demo chats)."""
-        async with self._sessions.begin() as session:
-            account = await TmsAccountRepository(session, self._cipher).get_or_create(
-                api_key, label="Eval"
-            )
+        # A new key is saved only after the TMS has accepted it and returned this AWB's NDR,
+        # so requests with made-up keys leave nothing in the database.
+        async with self._sessions() as session:
+            account = await TmsAccountRepository(session, self._cipher).find(api_key)
         client = self._clients.for_key(api_key, account)
         try:
             events = await client.ndrs_for(awb, deadline_s=self._config.start_lookup_s)
@@ -203,6 +203,9 @@ class Orchestrator:
             raise AwbNotFound(awb)
         event = max(events, key=lambda e: e.attempt_no)
         async with self._sessions.begin() as session:
+            account = await TmsAccountRepository(session, self._cipher).get_or_create(
+                api_key, label="Eval"
+            )
             await NdrRepository(session, self._cipher).ingest(account, [event])
             conversation_id = await session.scalar(
                 select(Conversation.id)

@@ -163,7 +163,7 @@ uv run python -m evals.run --show-misses     # rules only: free and repeatable
 
 ## Security
 
-- Public endpoints are rate limited; a chat opens only with its signed link.
+- Public endpoints are rate limited (the eval hooks far above what a test run needs); a chat opens only with its signed link. An eval hook saves a TMS key only after the TMS has accepted it.
 - The ops API needs a bearer token or a console session, and is absent when neither is configured.
 - No cross-origin access: the pages and the API share one origin. Responses set a content security policy and forbid framing and referrers.
 - API docs are off in production.
