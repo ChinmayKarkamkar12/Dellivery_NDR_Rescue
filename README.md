@@ -27,6 +27,25 @@ To try it without installing anything, open `/chat` on the live site, pick a rea
 
 > The screenshots and recordings below come from a local copy running on a fake TMS with no language model. All names, brands and numbers in them are made up.
 
+## Feature status
+
+| Feature | Status | Notes |
+|---|---|---|
+| NDR ingestion (polling, sweep, webhook wake-up) | Working | Webhook delivery from the real TMS not verified |
+| Chat in English, Hindi, Hinglish and Tamil | Working | Hindi and Tamil wording not reviewed by a native speaker |
+| Rules and LLM reading with key failover | Working | Free quotas; rules only when they run out |
+| STOP, abuse, masking, output guard | Working | |
+| Confirmed, exactly-once write-back | Working | Checked on the TMS sandbox with lost answers |
+| Reminder, then `NO_RESPONSE` | Working | Checked locally against the sandbox, not timed on the live host |
+| Customer chat | Working | Not yet tried on a real phone over 4G |
+| Ops console, takeover, metrics, brand settings | Working | |
+| Eval hooks | Working | |
+| Voice demo in the browser | Working | Needs a speech voice on the device |
+| Real phone call (Twilio) | Partial | One live trial call worked; the automatic call and the Hindi and Tamil voices are untried |
+| Load test (50 customers) | Partial | Run locally on a fake TMS, not on the live host |
+
+Limits of the free hosting: the app sleeps when idle, and the database has to be replaced every 30 days.
+
 ## The customer chat
 
 <table>
@@ -105,7 +124,7 @@ flowchart LR
   W -- paced, keyed writes --> TMS
 ```
 
-The language model only classifies what the customer meant. Code decides every next step and every write. More in [docs/architecture.md](docs/architecture.md).
+The language model only classifies what the customer meant. Code decides every next step and every write. The data model and trade-offs are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Workflow
 
@@ -377,9 +396,30 @@ Settings come from environment variables, listed in [.env.example](.env.example)
 
 </details>
 
+## AI usage log
+
+**Building it.** The code, tests and docs were written with Claude Code, an AI coding agent, working from the client's brief and pilot data one feature at a time.
+
+**Decisions made by the developer** include: free model tiers only, hosting on Render, committing straight to `main`, and opt-out per shipment.
+
+**Inside the product.** Gemini, with OpenRouter free models as backup, classifies what the customer meant and reads the day and slot. Code decides every step and every write, and personal data is masked first.
+
+**How the output was checked.** Unit, integration, fault-injection and browser tests in CI; scripts against the TMS sandbox and the live models; a red-team set; a load test.
+
+**Where the AI got it wrong, and how it was caught:**
+
+| Date | Mistake | Caught by |
+|---|---|---|
+| 21 Dec | A forward sync could skip NDRs when others closed during it | Reviewing it while building the ingestion worker |
+| 22 Dec | "afternoon" was read as "day after" | Tests with more phrasings |
+| 22 Dec | "No problem, we'll give you a refund" passed the output guard | Red-team cases |
+| 22 Dec | The "our team will contact you" message was never sent | A timeline test |
+| 23 Dec | Under load on one TMS key, confirmed bookings were starved (0 of 132 written) | The load test |
+| 23 Dec | Opt-outs in unfamiliar wording were missed (0 of 4) | Evaluation on unseen messages |
+
 ## More
 
-- [Architecture](docs/architecture.md)
+- [Architecture](ARCHITECTURE.md)
 - [Runbook](docs/runbook.md)
 - [Accuracy and cost](docs/eval-report.md)
 - [Discovery note](docs/discovery.md)
