@@ -1,6 +1,6 @@
 # Dellivery TMS API (sandbox)
 
-- **Base URL:** `https://d2fx6o52qv8n2b.cloudfront.net`
+- **Base URL:** `https://em6eedf3kv.ap-south-1.awsapprunner.com`
 - **Auth:** `Authorization: Bearer <key>`. Get a key with `POST /v1/sandbox/tenants` `{"name"}`.
 - **Limits:** 30 requests per minute per key (429 + `Retry-After`). The service is flaky; retry 5xx.
 

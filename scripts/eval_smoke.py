@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-TMS_URL = "https://d2fx6o52qv8n2b.cloudfront.net"
+TMS_URL = "https://em6eedf3kv.ap-south-1.awsapprunner.com"
 IST = ZoneInfo("Asia/Kolkata")
 LANGUAGES = ("en", "hi", "hinglish", "ta")
 SERVICEABLE_PINCODE = "560038"

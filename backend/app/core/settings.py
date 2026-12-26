@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # Changing either key makes existing encrypted data or phone lookups unusable.
     pii_encryption_key: SecretStr
     pii_hash_key: SecretStr = Field(min_length=32)
-    tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
+    tms_base_url: str = "https://em6eedf3kv.ap-south-1.awsapprunner.com"
     tms_api_key: SecretStr | None = None
     # Part of the webhook URL we give the TMS. Webhooks are off without it.
     tms_webhook_token: SecretStr | None = Field(default=None, min_length=32)

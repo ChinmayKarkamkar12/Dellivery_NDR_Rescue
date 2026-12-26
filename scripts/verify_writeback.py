@@ -33,7 +33,7 @@ from app.db.enums import OutboxStatus, TimelineEventType  # noqa: E402
 from app.db.models import Conversation, OutboxEntry, TimelineEvent  # noqa: E402
 from app.main import create_app  # noqa: E402
 
-TMS_URL = "https://d2fx6o52qv8n2b.cloudfront.net"
+TMS_URL = "https://em6eedf3kv.ap-south-1.awsapprunner.com"
 WRITES = ("/reattempt", "/address", "/payment-mode", "/rto")
 # (reason, what the customer says first); every one is then confirmed with "yes".
 CASES = [

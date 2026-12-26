@@ -319,7 +319,7 @@ You need Docker.
 
 ```sh
 cp .env.example .env
-curl -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants \
+curl -X POST https://em6eedf3kv.ap-south-1.awsapprunner.com/v1/sandbox/tenants \
   -H "Content-Type: application/json" -d '{"name": "local-test"}'
 ```
 
