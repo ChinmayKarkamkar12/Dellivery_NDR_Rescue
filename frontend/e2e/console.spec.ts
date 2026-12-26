@@ -4,6 +4,11 @@ import { type Browser, devices, expect, type Page, test } from "@playwright/test
 test.use({ ...devices["Desktop Chrome"] });
 test.skip(({ browserName }) => browserName !== "chromium", "one desktop engine is enough");
 
+// The TMS doesn't deliver on Sundays, so on a Saturday (IST) "tomorrow" can't be booked.
+const tomorrowInIndia = new Date(Date.now() + (24 + 5.5) * 3_600_000);
+const BOOKABLE_DAY =
+  tomorrowInIndia.getUTCDay() === 0 ? "day after tomorrow evening" : "tomorrow evening";
+
 async function customer(browser: Browser) {
   const phone = await browser.newContext({ ...devices["Pixel 7"] });
   const page = await phone.newPage();
@@ -39,8 +44,8 @@ test("takeover pauses the bot and hand-back resumes it", async ({ page, browser 
 
   // The customer writes; the bot stays quiet and offers no chips.
   const theirs = chat.page.getByRole("list", { name: "Messages" });
-  await say(chat.page, "tomorrow evening");
-  await expect(page.getByRole("list", { name: "Messages" })).toContainText("tomorrow evening");
+  await say(chat.page, BOOKABLE_DAY);
+  await expect(page.getByRole("list", { name: "Messages" })).toContainText(BOOKABLE_DAY);
   await expect(theirs.getByRole("listitem")).toHaveCount(2);
 
   await page.getByLabel("Reply to the customer").fill("This is Ravi, I'll help you.");
@@ -49,7 +54,7 @@ test("takeover pauses the bot and hand-back resumes it", async ({ page, browser 
   await expect(theirs).toContainText("Support");
 
   await page.getByRole("button", { name: "Hand back to bot" }).click();
-  await say(chat.page, "tomorrow evening");
+  await say(chat.page, BOOKABLE_DAY);
   await expect(chat.page.getByRole("region", { name: "Deliver again" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Timeline" })).toContainText("Handed back");
   await chat.close();
@@ -62,7 +67,7 @@ test("a booking shows live in the list and in the numbers", async ({ page, brows
   const row = page.getByRole("row", { name: new RegExp(chat.awb) });
   await expect(row).toContainText("Waiting for reply");
 
-  await say(chat.page, "tomorrow evening");
+  await say(chat.page, BOOKABLE_DAY);
   await chat.page.getByRole("button", { name: "Confirm" }).click();
   await expect(row).toContainText("Rescued");
 
